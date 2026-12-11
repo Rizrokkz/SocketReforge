@@ -6,6 +6,7 @@ import com.hypixel.hytale.server.core.asset.type.model.config.ModelAsset;
 import com.hypixel.hytale.server.core.asset.type.model.config.ModelParticle;
 import com.hypixel.hytale.server.core.modules.projectile.config.ProjectileConfig;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
 import java.util.Map;
 
@@ -68,14 +69,14 @@ public final class ModelParticleOffsetRepair {
                 continue;
             }
 
-            Vector3f offset = particle.getPositionOffset();
-            if (offset == null || (Float.isFinite(offset.x) && Float.isFinite(offset.y) && Float.isFinite(offset.z))) {
+            Vector3fc offset = particle.getPositionOffset();
+            if (offset == null || (Float.isFinite(offset.x()) && Float.isFinite(offset.y()) && Float.isFinite(offset.z()))) {
                 continue;
             }
 
-            float x = Float.isFinite(offset.x) ? offset.x : 0.0f;
-            float y = Float.isFinite(offset.y) ? offset.y : 0.0f;
-            float z = Float.isFinite(offset.z) ? offset.z : 0.0f;
+            float x = Float.isFinite(offset.x()) ? offset.x() : 0.0f;
+            float y = Float.isFinite(offset.y()) ? offset.y() : 0.0f;
+            float z = Float.isFinite(offset.z()) ? offset.z() : 0.0f;
             particle.setPositionOffset(new Vector3f(x, y, z));
             repaired++;
 

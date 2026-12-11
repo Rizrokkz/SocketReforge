@@ -20,6 +20,16 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+sourceSets {
+    main {
+        java {
+            // The bundled HStats client hard-links to a HytaleServer scheduler field
+            // removed from the current server API. Metrics are optional, so do not compile it.
+            exclude("com/al3x/HStats.java")
+        }
+    }
+}
+
 tasks.test {
     enabled = false
 }

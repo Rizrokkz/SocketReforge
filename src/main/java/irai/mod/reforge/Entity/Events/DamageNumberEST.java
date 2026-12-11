@@ -827,9 +827,6 @@ public class DamageNumberEST extends DamageEventSystem {
             if (refs.isEmpty()) {
                 addViewerRefs(refs, visible.newlyVisibleTo);
             }
-            if (refs.isEmpty()) {
-                addViewerRefs(refs, visible.previousVisibleTo);
-            }
         }
         if ((refs.isEmpty()) && fallbackRef != null && fallbackRef.isValid()) {
             refs.add(fallbackRef);
@@ -1031,9 +1028,6 @@ public class DamageNumberEST extends DamageEventSystem {
         EntityViewer[] viewers = collectViewers(visible.visibleTo);
         if (viewers.length == 0) {
             viewers = collectViewers(visible.newlyVisibleTo);
-        }
-        if (viewers.length == 0) {
-            viewers = collectViewers(visible.previousVisibleTo);
         }
         if (viewers.length == 0) {
             return;
@@ -1270,9 +1264,6 @@ public class DamageNumberEST extends DamageEventSystem {
             if (viewers.length == 0) {
                 viewers = collectViewers(visible.newlyVisibleTo);
             }
-            if (viewers.length == 0) {
-                viewers = collectViewers(visible.previousVisibleTo);
-            }
             if (viewers.length > 0) {
                 return viewers;
             }
@@ -1368,7 +1359,6 @@ public class DamageNumberEST extends DamageEventSystem {
                 Ref<EntityStore> targetRef = chunk.getReferenceTo(i);
                 queueComponentsForViewers(targetRef, baseComponents, collectViewers(visible.visibleTo));
                 queueComponentsForViewers(targetRef, baseComponents, collectViewers(visible.newlyVisibleTo));
-                queueComponentsForViewers(targetRef, baseComponents, collectViewers(visible.previousVisibleTo));
             }
         });
     }

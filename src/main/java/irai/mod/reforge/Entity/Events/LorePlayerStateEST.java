@@ -31,6 +31,7 @@ import com.hypixel.hytale.server.core.modules.entitystats.EntityStatMap;
 import com.hypixel.hytale.server.core.modules.entitystats.EntityStatValue;
 import com.hypixel.hytale.server.core.modules.entitystats.asset.DefaultEntityStatTypes;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
 import com.hypixel.hytale.server.npc.role.Role;
 
@@ -295,6 +296,7 @@ public final class LorePlayerStateEST extends EntityTickingSystem<EntityStore> {
             }
         }
         var npcType = NPCEntity.getComponentType();
+        var npcComponentType = NPCComponent.getComponentType();
         var transformType = TransformComponent.getComponentType();
 
         Query<EntityStore> query = resolveNpcQuery();
@@ -312,7 +314,8 @@ public final class LorePlayerStateEST extends EntityTickingSystem<EntityStore> {
                     return false;
                 }
                 NPCEntity npc = chunk.getComponent(i, npcType);
-                if (npc == null) {
+                NPCComponent npcComponent = chunk.getComponent(i, npcComponentType);
+                if (npc == null || npcComponent == null) {
                     continue;
                 }
                 TransformComponent npcTransform = chunk.getComponent(i, transformType);
@@ -326,7 +329,7 @@ public final class LorePlayerStateEST extends EntityTickingSystem<EntityStore> {
                 if (distanceSquared(px, py, pz, npcPos) > PROXIMITY_RADIUS_SQ) {
                     continue;
                 }
-                Role role = npc.getRole();
+                Role role = npcComponent.getRole();
                 if (role == null) {
                     continue;
                 }
@@ -373,12 +376,13 @@ public final class LorePlayerStateEST extends EntityTickingSystem<EntityStore> {
                 return cached;
             }
             var npcType = NPCEntity.getComponentType();
+            var npcComponentType = NPCComponent.getComponentType();
             var transformType = TransformComponent.getComponentType();
-            if (npcType == null || transformType == null) {
+            if (npcType == null || npcComponentType == null || transformType == null) {
                 return null;
             }
             try {
-                cached = Archetype.of(npcType, transformType);
+                cached = Archetype.of(npcType, npcComponentType, transformType);
                 npcQuery = cached;
                 return cached;
             } catch (Throwable ignored) {

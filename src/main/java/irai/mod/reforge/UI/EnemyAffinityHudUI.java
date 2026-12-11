@@ -25,6 +25,7 @@ import com.hypixel.hytale.server.npc.role.Role;
 
 import irai.mod.reforge.Common.ElementalAffinityUtils;
 import irai.mod.reforge.Common.EnemyElementalShieldUtils;
+import irai.mod.reforge.Common.NpcCompat;
 import irai.mod.reforge.Lore.LoreDamageUtils;
 import irai.mod.reforge.Socket.Essence;
 
@@ -232,7 +233,7 @@ public final class EnemyAffinityHudUI {
             if (npc == null) {
                 return null;
             }
-            String enemyName = npcName(npc);
+            String enemyName = npcName(store, targetRef, npc);
             float maxHp = LoreDamageUtils.resolveMaxHealth(store, targetRef);
             float currentHp = LoreDamageUtils.resolveCurrentHealth(store, targetRef);
             if (predictDamage && damageAmount > 0f) {
@@ -394,14 +395,14 @@ public final class EnemyAffinityHudUI {
         return hudLocks.computeIfAbsent(playerUuid, ignored -> new Object());
     }
 
-    private static String npcName(NPCEntity npc) {
-        Role role = npc.getRole();
+    private static String npcName(Store<EntityStore> store, Ref<EntityStore> targetRef, NPCEntity npc) {
+        Role role = NpcCompat.role(store, targetRef);
         String[] candidates = {
                 role == null ? null : role.getLabel(),
                 role == null ? null : role.getAppearanceName(),
-                npc.getRoleName(),
+                NpcCompat.roleName(store, targetRef),
                 role == null ? null : role.getRoleName(),
-                npc.getNPCTypeId()
+                NpcCompat.npcTypeId(store, targetRef)
         };
         for (String candidate : candidates) {
             if (candidate != null && !candidate.isBlank()) {

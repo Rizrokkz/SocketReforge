@@ -16,6 +16,7 @@ import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathSystems;
 import com.hypixel.hytale.server.core.universe.world.WorldMapTracker;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
 import com.hypixel.hytale.server.npc.role.Role;
 
@@ -145,7 +146,8 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
 
         String descriptor = resolveSpiritDescriptor(store, ref, deathComponent);
         String npcRoleId = resolveNpcRoleId(store, ref);
-        WorldMapTracker tracker = attacker.getWorldMapTracker();
+        WorldMapTracker tracker = attacker.getPlayerRef() == null
+                ? null : attacker.getPlayerRef().getWorldMapTracker();
         WorldMapTracker.ZoneDiscoveryInfo zoneInfo = tracker == null ? null : tracker.getCurrentZone();
         String zoneName = zoneInfo == null ? null : zoneInfo.zoneName();
         String regionName = zoneInfo == null ? null : zoneInfo.regionName();
@@ -302,13 +304,14 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
         }
         try {
             NPCEntity npc = store.getComponent(targetRef, NPCEntity.getComponentType());
-            if (npc == null) {
+            NPCComponent npcComponent = store.getComponent(targetRef, NPCComponent.getComponentType());
+            if (npc == null || npcComponent == null) {
                 return null;
             }
-            Role role = npc.getRole();
+            Role role = npcComponent.getRole();
             String[] candidates = {
-                    safeString(npc.getRoleName()),
-                    safeString(npc.getNPCTypeId()),
+                    safeString(npcComponent.getRoleName()),
+                    safeString(npcComponent.getNPCTypeId()),
                     role == null ? "" : safeString(role.getRoleName()),
                     role == null ? "" : safeString(role.getNameTranslationKey()),
                     role == null ? "" : safeString(role.getAppearanceName()),
@@ -353,7 +356,8 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
         try {
             NPCEntity npc = store.getComponent(targetRef, NPCEntity.getComponentType());
             if (npc != null) {
-                Role role = npc.getRole();
+                NPCComponent npcComponent = store.getComponent(targetRef, NPCComponent.getComponentType());
+                Role role = npcComponent == null ? null : npcComponent.getRole();
                 if (role != null) {
                     String[] candidates = {
                             role.getRoleName(),

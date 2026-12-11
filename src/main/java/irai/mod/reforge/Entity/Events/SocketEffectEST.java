@@ -45,6 +45,7 @@ import irai.mod.reforge.Common.EquipmentDurabilityPenaltyUtils;
 import irai.mod.reforge.Common.ElementalAffinityUtils;
 import irai.mod.reforge.Common.DamageCauseElementUtils;
 import irai.mod.reforge.Common.PlayerInventoryUtils;
+import irai.mod.reforge.Common.NpcCompat;
 import irai.mod.reforge.Common.WeaponElementalDamageUtils;
 import irai.mod.reforge.Interactions.ReforgeEquip;
 import irai.mod.reforge.Lore.LoreStatusTracker;
@@ -1412,12 +1413,13 @@ public class SocketEffectEST extends DamageEventSystem {
             logPlunder("Abort: target is not an NPCEntity. targetRef=" + defenderRef);
             return false;
         }
-        if (npc.getRole() == null) {
+        var role = NpcCompat.role(store, defenderRef);
+        if (role == null) {
             logPlunder("Abort: NPC has no role. targetRef=" + defenderRef);
             return false;
         }
 
-        String dropListId = npc.getRole().getDropListId();
+        String dropListId = role.getDropListId();
         if (dropListId == null || dropListId.isBlank()) {
             logPlunder("Abort: NPC role has no dropListId. targetRef=" + defenderRef);
             return false;

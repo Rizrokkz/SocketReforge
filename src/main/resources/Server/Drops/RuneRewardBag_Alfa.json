@@ -1,0 +1,10 @@
+{
+  "Container": {
+    "Type": "Single",
+    "Item": {
+      "ItemId": "RuneRewardBag_Alfa",
+      "QuantityMin": 1,
+      "QuantityMax": 1
+    }
+  }
+}

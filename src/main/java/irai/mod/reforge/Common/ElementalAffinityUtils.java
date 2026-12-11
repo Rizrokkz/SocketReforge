@@ -11,6 +11,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
 import com.hypixel.hytale.server.npc.role.Role;
 
@@ -67,17 +68,18 @@ public final class ElementalAffinityUtils {
             return null;
         }
         NPCEntity npc = store.getComponent(targetRef, NPCEntity.getComponentType());
-        if (npc == null) {
+        NPCComponent npcComponent = store.getComponent(targetRef, NPCComponent.getComponentType());
+        if (npc == null || npcComponent == null) {
             return null;
         }
-        return resolveNpcAffinity(npc);
+        return resolveNpcAffinity(npc, npcComponent);
     }
 
-    public static Essence.Type resolveNpcAffinity(NPCEntity npc) {
-        if (!enabled || npc == null) {
+    private static Essence.Type resolveNpcAffinity(NPCEntity npc, NPCComponent npcComponent) {
+        if (!enabled || npc == null || npcComponent == null) {
             return null;
         }
-        TargetDescriptor descriptor = describe(npc);
+        TargetDescriptor descriptor = describe(npcComponent);
         Essence.Type customType = resolveAffinity(descriptor, customAffinityRules);
         return customType != null ? customType : resolveAffinity(descriptor, affinityRules);
     }
@@ -87,15 +89,16 @@ public final class ElementalAffinityUtils {
             return DEFAULT_NEUTRAL_MULTIPLIER;
         }
         NPCEntity npc = store.getComponent(targetRef, NPCEntity.getComponentType());
-        if (npc == null) {
+        NPCComponent npcComponent = store.getComponent(targetRef, NPCComponent.getComponentType());
+        if (npc == null || npcComponent == null) {
             return DEFAULT_NEUTRAL_MULTIPLIER;
         }
-        TargetDescriptor descriptor = describe(npc);
+        TargetDescriptor descriptor = describe(npcComponent);
         Double explicitMultiplier = resolveExplicitMultiplier(descriptor, attackType);
         if (explicitMultiplier != null) {
             return explicitMultiplier;
         }
-        return effectivenessMultiplier(attackType, resolveNpcAffinity(npc));
+        return effectivenessMultiplier(attackType, resolveNpcAffinity(npc, npcComponent));
     }
 
     public static Map<Essence.Type, Double> resolveElementMultipliers(Store<EntityStore> store,
@@ -117,10 +120,11 @@ public final class ElementalAffinityUtils {
             return null;
         }
         NPCEntity npc = store.getComponent(targetRef, NPCEntity.getComponentType());
-        if (npc == null) {
+        NPCComponent npcComponent = store.getComponent(targetRef, NPCComponent.getComponentType());
+        if (npc == null || npcComponent == null) {
             return null;
         }
-        TargetDescriptor descriptor = describe(npc);
+        TargetDescriptor descriptor = describe(npcComponent);
         return resolveExplicitShield(descriptor);
     }
 
@@ -171,10 +175,11 @@ public final class ElementalAffinityUtils {
         };
     }
 
-    private static TargetDescriptor describe(NPCEntity npc) {
-        Role role = npc.getRole();
+    private static TargetDescriptor describe(NPCComponent npcComponent) {
+        Role role = npcComponent == null ? null : npcComponent.getRole();
         List<String> exactIds = new ArrayList<>();
-        addExact(exactIds, npc.getRoleName());
+        addExact(exactIds, npcComponent == null ? null : npcComponent.getRoleName());
+        addExact(exactIds, npcComponent == null ? null : npcComponent.getNPCTypeId());
         addExact(exactIds, role == null ? null : role.getRoleName());
         addExact(exactIds, role == null ? null : role.getNameTranslationKey());
         addExact(exactIds, role == null ? null : role.getAppearanceName());

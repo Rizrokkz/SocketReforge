@@ -12,6 +12,7 @@ import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.modules.entity.damage.Damage;
 import com.hypixel.hytale.server.core.meta.MetaKey;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
 
 import irai.mod.reforge.Entity.Events.EquipmentRefineEST;
@@ -83,7 +84,7 @@ public final class EnemyElementalShieldUtils {
         }
 
         ElementalAffinityUtils.ElementShieldProfile profile = ElementalAffinityUtils.elementShieldProfile(store, targetRef);
-        String key = key(targetRef, npc);
+        String key = key(store, targetRef, npc);
         double maxShield = profile == null ? 0.0d : ElementalAffinityUtils.resolveShieldAmount(key, profile);
         if (maxShield <= 0.0d) {
             SHIELDS.remove(key);
@@ -220,11 +221,11 @@ public final class EnemyElementalShieldUtils {
         if (npc == null) {
             return 0.0d;
         }
-        double maxShield = ElementalAffinityUtils.resolveShieldAmount(key(targetRef, npc), profile);
+        double maxShield = ElementalAffinityUtils.resolveShieldAmount(key(store, targetRef, npc), profile);
         if (maxShield <= 0.0d) {
             return 0.0d;
         }
-        ShieldState state = stateFor(key(targetRef, npc), maxShield);
+        ShieldState state = stateFor(key(store, targetRef, npc), maxShield);
         rechargeIfEligible(state, profile, System.currentTimeMillis());
         return state.current;
     }
@@ -238,7 +239,7 @@ public final class EnemyElementalShieldUtils {
         if (npc == null) {
             return 0.0d;
         }
-        double maxShield = ElementalAffinityUtils.resolveShieldAmount(key(targetRef, npc), profile);
+        double maxShield = ElementalAffinityUtils.resolveShieldAmount(key(store, targetRef, npc), profile);
         if (maxShield <= 0.0d) {
             return 0.0d;
         }
@@ -382,24 +383,29 @@ public final class EnemyElementalShieldUtils {
         return value == null || !Double.isFinite(value) ? 0.0d : value;
     }
 
-    private static String key(Ref<EntityStore> targetRef, NPCEntity npc) {
+    private static String key(Store<EntityStore> store, Ref<EntityStore> targetRef, NPCEntity npc) {
+        NPCComponent npcComponent = store == null || targetRef == null
+                ? null : store.getComponent(targetRef, NPCComponent.getComponentType());
         String spawnInstant = "";
         try {
-            spawnInstant = npc.getSpawnInstant() == null ? "" : npc.getSpawnInstant().toString();
+            spawnInstant = npcComponent == null || npcComponent.getSpawnInstant() == null
+                    ? "" : npcComponent.getSpawnInstant().toString();
         } catch (Throwable ignored) {
             // Fall back below when spawn identity is unavailable.
         }
+        String roleName = npcComponent == null ? null : npcComponent.getRoleName();
+        String npcTypeId = npcComponent == null ? null : npcComponent.getNPCTypeId();
         if (!spawnInstant.isBlank()) {
             return System.identityHashCode(targetRef.getStore()) + ":"
                     + targetRef.getIndex() + ":"
-                    + safeKey(npc.getRoleName()) + ":"
-                    + safeKey(npc.getNPCTypeId()) + ":"
+                    + safeKey(roleName) + ":"
+                    + safeKey(npcTypeId) + ":"
                     + spawnInstant;
         }
         return System.identityHashCode(targetRef.getStore()) + ":"
                 + targetRef.getIndex() + ":"
-                + safeKey(npc.getRoleName()) + ":"
-                + safeKey(npc.getNPCTypeId());
+                + safeKey(roleName) + ":"
+                + safeKey(npcTypeId);
     }
 
     private static String safeKey(String value) {

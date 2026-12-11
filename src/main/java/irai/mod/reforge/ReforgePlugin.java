@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.annotation.Nonnull;
 
-import com.al3x.HStats;
 import com.hypixel.hytale.assetstore.map.DefaultAssetMap;
 import com.hypixel.hytale.event.EventPriority;
 import com.hypixel.hytale.protocol.InteractionType;
@@ -510,8 +509,6 @@ public class ReforgePlugin extends JavaPlugin {
         systemsRegistered = true;
         disableUnsafeBuiltinHitAnimation();
         
-        //HSTATS
-        new HStats("2ec5204c-3635-430d-9d75-bb4529430f77", "1.4.6");
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

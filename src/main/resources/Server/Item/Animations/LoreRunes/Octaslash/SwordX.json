@@ -1,0 +1,30 @@
+{
+  "Animations": {
+    "SwingLeftRapdly": {
+      "ThirdPerson": "Characters/Animations/Items/Dual_Handed/Longsword/Attacks/Swing_Up_Left/Swing_Up_Left.blockyanim",
+      "FirstPerson": "Characters/Animations/Items/Dual_Handed/Longsword/Attacks/Swing_Up_Left/Swing_Up_Left_FPS.blockyanim",
+      "Speed": 1.1,
+      "Looping": false,
+      "BlendingDuration": 0.05
+    },
+    "SwingRightRapdly": {
+      "ThirdPerson": "Characters/Animations/Items/Dual_Handed/Battleaxe/Attacks/Swing_Up_Right/Swing_Up_Right.blockyanim",
+      "FirstPerson": "Characters/Animations/Items/Dual_Handed/Battleaxe/Attacks/Swing_Up_Right/Swing_Up_Right_FPS.blockyanim",
+      "Speed": 1.1,
+      "Looping": false,
+      "BlendingDuration": 0.05
+    }
+  },
+  "WiggleWeights": {
+    "Pitch": 2.5,
+    "PitchDeceleration": 0.1,
+    "Roll": 0.1,
+    "RollDeceleration": 0.1,
+    "X": 2.5,
+    "XDeceleration": 0.1,
+    "Y": 0.1,
+    "YDeceleration": 0.1,
+    "Z": 0.1,
+    "ZDeceleration": 0.1
+  }
+}

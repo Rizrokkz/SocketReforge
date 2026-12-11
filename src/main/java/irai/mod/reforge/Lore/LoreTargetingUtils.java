@@ -20,6 +20,8 @@ import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.NPCPlugin;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
 
+import irai.mod.reforge.Common.NpcCompat;
+
 /**
  * Shared targeting and spatial scanning helpers for lore systems.
  */
@@ -296,7 +298,7 @@ public final class LoreTargetingUtils {
         try {
             NPCEntity npc = store.getComponent(ref, NPCEntity.getComponentType());
             if (npc != null) {
-                String type = npc.getNPCTypeId();
+                String type = NpcCompat.npcTypeId(store, ref);
                 if (type != null && !type.isBlank()) {
                     return "NPC:" + type;
                 }

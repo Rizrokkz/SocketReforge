@@ -99,6 +99,7 @@ import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.util.NotificationUtil;
 import com.hypixel.hytale.protocol.packets.interface_.NotificationStyle;
 import irai.mod.reforge.Common.PlayerInventoryUtils;
+import irai.mod.reforge.Common.NpcCompat;
 import irai.mod.reforge.Common.EquipmentDamageTooltipMath;
 import irai.mod.reforge.Common.WeaponElementalDamageUtils;
 import irai.mod.reforge.Config.LoreConfig;
@@ -5503,7 +5504,7 @@ public final class LoreProcHandler {
                 }
                 NPCEntity npc = store.getComponent(confused, NPCEntity.getComponentType());
                 if (npc != null) {
-                    npc.onFlockSetTarget(MarkedEntitySupport.DEFAULT_TARGET_SLOT, other);
+                    NpcCompat.setMarkedTarget(store, confused, MarkedEntitySupport.DEFAULT_TARGET_SLOT, other);
                     LoreVisuals.tryApplyTimedVisualEffectOverride(store, confused, 3000L, FEAR_EFFECT_IDS);
                     Ref<EntityStore> confusedRef = confused;
                     OMNISLASH_SCHEDULER.schedule(() -> LoreWorldTasks.queue(store, () -> {
@@ -5512,7 +5513,7 @@ public final class LoreProcHandler {
                         }
                         NPCEntity recovered = store.getComponent(confusedRef, NPCEntity.getComponentType());
                         if (recovered != null) {
-                            recovered.onFlockSetTarget(MarkedEntitySupport.DEFAULT_TARGET_SLOT, null);
+                            NpcCompat.setMarkedTarget(store, confusedRef, MarkedEntitySupport.DEFAULT_TARGET_SLOT, null);
                         }
                     }), 3000L, TimeUnit.MILLISECONDS);
                     return;
@@ -5785,7 +5786,7 @@ public final class LoreProcHandler {
                 ? store.getComponent(ownerRef, UUIDComponent.getComponentType()) : null;
         UUID ownerId = owner != null ? owner.getUuid()
                 : ownerUuidComponent == null ? null : ownerUuidComponent.getUuid();
-        if (ownerId == null || (target != null && target.isReservedBy(ownerId))
+        if (ownerId == null || (target != null && NpcCompat.isReservedBy(store, targetRef, ownerId))
                 || !isEntityAlive(store, targetRef)) {
             return;
         }
@@ -5804,7 +5805,8 @@ public final class LoreProcHandler {
             return;
         }
         NPCEntity target = store.getComponent(targetRef, NPCEntity.getComponentType());
-        if ((target != null && target.isReservedBy(ownerId)) || !isEntityAlive(store, targetRef)) {
+        if ((target != null && NpcCompat.isReservedBy(store, targetRef, ownerId))
+                || !isEntityAlive(store, targetRef)) {
             return;
         }
         Set<Ref<EntityStore>> summons = WOLF_SUMMONS.get(wolfSummonKey(ownerId));
@@ -5817,12 +5819,12 @@ public final class LoreProcHandler {
                 continue;
             }
             NPCEntity wolf = store.getComponent(wolfRef, NPCEntity.getComponentType());
-            if (wolf == null || wolf.getRole() == null) {
+            if (wolf == null || NpcCompat.role(store, wolfRef) == null) {
                 summons.remove(wolfRef);
                 continue;
             }
             try {
-                wolf.onFlockSetTarget(MarkedEntitySupport.DEFAULT_TARGET_SLOT, targetRef);
+                NpcCompat.setMarkedTarget(store, wolfRef, MarkedEntitySupport.DEFAULT_TARGET_SLOT, targetRef);
             } catch (Throwable ignored) {
                 // A role without a marked-target slot simply keeps following its AI.
             }
@@ -7562,7 +7564,7 @@ public final class LoreProcHandler {
             return;
         }
         NPCEntity npc = store.getComponent(attackerRef, NPCEntity.getComponentType());
-        Role role = npc == null ? null : npc.getRole();
+        Role role = npc == null ? null : NpcCompat.role(store, attackerRef);
         if (role != null && role.isBackingAway()) {
             role.setBackingAway(false);
         }
@@ -7870,7 +7872,7 @@ public final class LoreProcHandler {
                 // A missing tint should not prevent cleanup or the max-rune burst.
             }
 
-            world.scheduleAfter(() -> {
+            OMNISLASH_SCHEDULER.schedule(() -> world.execute(() -> {
                 try {
                     if (!afterimage.wasRemoved()) {
                         afterimage.remove();
@@ -7882,7 +7884,7 @@ public final class LoreProcHandler {
                     LoreWorldTasks.queue(store, () -> explodeOmnislashAfterimage(
                             store, sourceRef, sourcePosition, explosionDamage, skipRefine, feedTier));
                 }
-            }, OMNISLASH_AFTERIMAGE_LIFETIME_MS, TimeUnit.MILLISECONDS);
+            }), OMNISLASH_AFTERIMAGE_LIFETIME_MS, TimeUnit.MILLISECONDS);
         } catch (Throwable ignored) {
             // Keep a missing or unsupported visual from interrupting Omnislash.
         }
@@ -8054,8 +8056,8 @@ public final class LoreProcHandler {
                 logWolfSpawnFailure(roleName, "NPC plugin returned no entity");
                 return null;
             }
-            if (pair.second() instanceof NPCEntity npc && ownerId != null) {
-                npc.addReservation(ownerId);
+            if (pair.second() instanceof NPCEntity && ownerId != null) {
+                NpcCompat.addReservation(store, pair.first(), ownerId);
             }
             return pair.first();
         } catch (Throwable error) {
@@ -8243,9 +8245,9 @@ public final class LoreProcHandler {
             if (npc == null) {
                 return keys;
             }
-            addNpcResistanceKey(keys, npc.getRoleName());
-            addNpcResistanceKey(keys, npc.getNPCTypeId());
-            Role role = npc.getRole();
+            addNpcResistanceKey(keys, NpcCompat.roleName(store, targetRef));
+            addNpcResistanceKey(keys, NpcCompat.npcTypeId(store, targetRef));
+            Role role = NpcCompat.role(store, targetRef);
             if (role != null) {
                 addNpcResistanceKey(keys, role.getRoleName());
                 addNpcResistanceKey(keys, role.getNameTranslationKey());
@@ -8981,9 +8983,9 @@ public final class LoreProcHandler {
             if (targetRef != null && targetRef.isValid() && !targetRef.equals(summonerRef)) {
                 NPCEntity target = store.getComponent(targetRef, NPCEntity.getComponentType());
                 NPCEntity wolf = store.getComponent(spawned, NPCEntity.getComponentType());
-                if ((target == null || !target.isReservedBy(playerId)) && wolf != null) {
+                if ((target == null || !NpcCompat.isReservedBy(store, targetRef, playerId)) && wolf != null) {
                     try {
-                        wolf.onFlockSetTarget(MarkedEntitySupport.DEFAULT_TARGET_SLOT, targetRef);
+                        NpcCompat.setMarkedTarget(store, spawned, MarkedEntitySupport.DEFAULT_TARGET_SLOT, targetRef);
                     } catch (Throwable ignored) {
                         // Target will be assigned again when its owner lands a hit.
                     }
@@ -9042,9 +9044,9 @@ public final class LoreProcHandler {
         }
 
         NPCEntity wolf = store.getComponent(wolfRef, NPCEntity.getComponentType());
-        Role wolfRole = wolf == null ? null : wolf.getRole();
+        Role wolfRole = wolf == null ? null : NpcCompat.role(store, wolfRef);
         NPCEntity ownerNpc = store.getComponent(ownerRef, NPCEntity.getComponentType());
-        String ownerRoleName = ownerNpc == null ? null : ownerNpc.getRoleName();
+        String ownerRoleName = ownerNpc == null ? null : NpcCompat.roleName(store, ownerRef);
 
         try {
             Ref<EntityStore> ownerFlock = FlockPlugin.getFlockReference(ownerRef, store);
