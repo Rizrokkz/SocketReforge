@@ -1,0 +1,71 @@
+Group #EquipmentLoreTile {
+  Anchor: (Width: 17, Height: 17);
+  LayoutMode: Full;
+  Background: (TexturePath: "../GemSlotEmpty.png", Border: 0);
+  Group #EquipmentLoreColorNone { Anchor: (Full: 0); Visible: false;
+    Group { Anchor: (Left: 0, Top: 0, Right: 0, Height: 2); Background: #8d98a8; }
+    Group { Anchor: (Left: 0, Bottom: 0, Right: 0, Height: 2); Background: #8d98a8; }
+    Group { Anchor: (Left: 0, Top: 0, Width: 2, Bottom: 0); Background: #8d98a8; }
+    Group { Anchor: (Right: 0, Top: 0, Width: 2, Bottom: 0); Background: #8d98a8; }
+  }
+  Group #EquipmentLoreColorLocked { Anchor: (Full: 0); Visible: false;
+    Group { Anchor: (Left: 0, Top: 0, Right: 0, Height: 2); Background: #9ca3af; }
+    Group { Anchor: (Left: 0, Bottom: 0, Right: 0, Height: 2); Background: #9ca3af; }
+    Group { Anchor: (Left: 0, Top: 0, Width: 2, Bottom: 0); Background: #9ca3af; }
+    Group { Anchor: (Right: 0, Top: 0, Width: 2, Bottom: 0); Background: #9ca3af; }
+  }
+  Group #EquipmentLoreColorRed { Anchor: (Full: 0); Visible: false;
+    Group { Anchor: (Left: 0, Top: 0, Right: 0, Height: 2); Background: #FF5555; }
+    Group { Anchor: (Left: 0, Bottom: 0, Right: 0, Height: 2); Background: #FF5555; }
+    Group { Anchor: (Left: 0, Top: 0, Width: 2, Bottom: 0); Background: #FF5555; }
+    Group { Anchor: (Right: 0, Top: 0, Width: 2, Bottom: 0); Background: #FF5555; }
+  }
+  Group #EquipmentLoreColorBlue { Anchor: (Full: 0); Visible: false;
+    Group { Anchor: (Left: 0, Top: 0, Right: 0, Height: 2); Background: #5599FF; }
+    Group { Anchor: (Left: 0, Bottom: 0, Right: 0, Height: 2); Background: #5599FF; }
+    Group { Anchor: (Left: 0, Top: 0, Width: 2, Bottom: 0); Background: #5599FF; }
+    Group { Anchor: (Right: 0, Top: 0, Width: 2, Bottom: 0); Background: #5599FF; }
+  }
+  Group #EquipmentLoreColorGreen { Anchor: (Full: 0); Visible: false;
+    Group { Anchor: (Left: 0, Top: 0, Right: 0, Height: 2); Background: #55FF77; }
+    Group { Anchor: (Left: 0, Bottom: 0, Right: 0, Height: 2); Background: #55FF77; }
+    Group { Anchor: (Left: 0, Top: 0, Width: 2, Bottom: 0); Background: #55FF77; }
+    Group { Anchor: (Right: 0, Top: 0, Width: 2, Bottom: 0); Background: #55FF77; }
+  }
+  Group #EquipmentLoreColorPurple { Anchor: (Full: 0); Visible: false;
+    Group { Anchor: (Left: 0, Top: 0, Right: 0, Height: 2); Background: #AA55FF; }
+    Group { Anchor: (Left: 0, Bottom: 0, Right: 0, Height: 2); Background: #AA55FF; }
+    Group { Anchor: (Left: 0, Top: 0, Width: 2, Bottom: 0); Background: #AA55FF; }
+    Group { Anchor: (Right: 0, Top: 0, Width: 2, Bottom: 0); Background: #AA55FF; }
+  }
+  Group #EquipmentLoreColorYellow { Anchor: (Full: 0); Visible: false;
+    Group { Anchor: (Left: 0, Top: 0, Right: 0, Height: 2); Background: #FFFF55; }
+    Group { Anchor: (Left: 0, Bottom: 0, Right: 0, Height: 2); Background: #FFFF55; }
+    Group { Anchor: (Left: 0, Top: 0, Width: 2, Bottom: 0); Background: #FFFF55; }
+    Group { Anchor: (Right: 0, Top: 0, Width: 2, Bottom: 0); Background: #FFFF55; }
+  }
+  Group #EquipmentLoreColorOrange { Anchor: (Full: 0); Visible: false;
+    Group { Anchor: (Left: 0, Top: 0, Right: 0, Height: 2); Background: #FFAA00; }
+    Group { Anchor: (Left: 0, Bottom: 0, Right: 0, Height: 2); Background: #FFAA00; }
+    Group { Anchor: (Left: 0, Top: 0, Width: 2, Bottom: 0); Background: #FFAA00; }
+    Group { Anchor: (Right: 0, Top: 0, Width: 2, Bottom: 0); Background: #FFAA00; }
+  }
+  Group #EquipmentLoreColorBlack { Anchor: (Full: 0); Visible: false;
+    Group { Anchor: (Left: 0, Top: 0, Right: 0, Height: 2); Background: #777777; }
+    Group { Anchor: (Left: 0, Bottom: 0, Right: 0, Height: 2); Background: #777777; }
+    Group { Anchor: (Left: 0, Top: 0, Width: 2, Bottom: 0); Background: #777777; }
+    Group { Anchor: (Right: 0, Top: 0, Width: 2, Bottom: 0); Background: #777777; }
+  }
+  Group #EquipmentLoreColorWhite { Anchor: (Full: 0); Visible: false;
+    Group { Anchor: (Left: 0, Top: 0, Right: 0, Height: 2); Background: #FFFFFF; }
+    Group { Anchor: (Left: 0, Bottom: 0, Right: 0, Height: 2); Background: #FFFFFF; }
+    Group { Anchor: (Left: 0, Top: 0, Width: 2, Bottom: 0); Background: #FFFFFF; }
+    Group { Anchor: (Right: 0, Top: 0, Width: 2, Bottom: 0); Background: #FFFFFF; }
+  }
+  Group #EquipmentLoreColorCyan { Anchor: (Full: 0); Visible: false;
+    Group { Anchor: (Left: 0, Top: 0, Right: 0, Height: 2); Background: #55FFFF; }
+    Group { Anchor: (Left: 0, Bottom: 0, Right: 0, Height: 2); Background: #55FFFF; }
+    Group { Anchor: (Left: 0, Top: 0, Width: 2, Bottom: 0); Background: #55FFFF; }
+    Group { Anchor: (Right: 0, Top: 0, Width: 2, Bottom: 0); Background: #55FFFF; }
+  }
+}

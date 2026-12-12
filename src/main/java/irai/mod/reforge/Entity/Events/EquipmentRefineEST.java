@@ -2,6 +2,8 @@ package irai.mod.reforge.Entity.Events;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
 
 import com.hypixel.hytale.codec.Codec;
@@ -14,6 +16,7 @@ import com.hypixel.hytale.component.query.Query;
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.modules.entity.damage.Damage;
+import com.hypixel.hytale.server.core.modules.entity.damage.DamageCause;
 import com.hypixel.hytale.server.core.modules.entity.damage.DamageEventSystem;
 import com.hypixel.hytale.server.core.modules.entity.damage.DamageModule;
 import com.hypixel.hytale.server.core.meta.MetaKey;
@@ -24,6 +27,7 @@ import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 
 import irai.mod.reforge.Config.RefinementConfig;
 import irai.mod.reforge.Common.AscensionUtils;
+import irai.mod.reforge.Common.AttackSpeedMultiHitMath;
 import irai.mod.reforge.Common.EquipmentDurabilityPenaltyUtils;
 import irai.mod.reforge.Common.PlayerInventoryUtils;
 import irai.mod.reforge.Common.WeaponElementalDamageUtils;
@@ -36,6 +40,9 @@ import irai.mod.reforge.Socket.SocketData;
 import irai.mod.reforge.Socket.SocketManager;
 import irai.mod.reforge.Lore.LoreDamageUtils;
 import irai.mod.reforge.Lore.LoreProcHandler;
+import irai.mod.reforge.Lore.LoreWorldTasks;
+import irai.mod.reforge.Common.CharacterPathAddonApi;
+import irai.mod.reforge.Common.CharacterPathAddonApi.Bonus;
 import irai.mod.reforge.Util.DamageNumberFormatter;
 import irai.mod.DynamicFloatingDamageFormatter.DamageNumberMeta;
 
@@ -52,6 +59,16 @@ public class EquipmentRefineEST extends DamageEventSystem {
     public static final MetaKey<String> META_WEAPON_ELEMENTAL_DAMAGE =
             Damage.META_REGISTRY.registerMetaObject(d -> "", false,
                     "socketreforge:weapon_elemental_damage", Codec.STRING);
+    public static final MetaKey<Boolean> META_SOCKET_ELEMENTAL_COMPONENT =
+            Damage.META_REGISTRY.registerMetaObject(d -> Boolean.FALSE, false,
+                    "socketreforge:elemental_component", Codec.BOOLEAN);
+    public static final MetaKey<Boolean> META_SOCKET_ELEMENTAL_AFFINITY_HANDLED =
+            Damage.META_REGISTRY.registerMetaObject(d -> Boolean.FALSE, false,
+                    "socketreforge:elemental_affinity_handled", Codec.BOOLEAN);
+    public static final MetaKey<Boolean> META_ATTACK_SPEED_MULTIHIT_EXTRA =
+            Damage.META_REGISTRY.registerMetaObject(d -> Boolean.FALSE, false,
+                    "socketreforge:attack_speed_multihit_extra", Codec.BOOLEAN);
+    private static final long MULTIHIT_EXTRA_DELAY_MILLIS = 65L;
 
     // Refinement config - will be injected from plugin
     private RefinementConfig refinementConfig;
@@ -120,138 +137,156 @@ public class EquipmentRefineEST extends DamageEventSystem {
                        Store<EntityStore> store,
                        CommandBuffer<EntityStore> commandBuffer,
                        Damage damage) {
-        boolean loreDamage = Boolean.TRUE.equals(damage.getIfPresentMetaObject(LoreDamageUtils.META_LORE_DAMAGE));
-
-        // Get target (entity receiving damage)
+        if (damage == null || Boolean.TRUE.equals(damage.getIfPresentMetaObject(META_ATTACK_SPEED_MULTIHIT_EXTRA))) return;
+        float amountBeforeFilter = damage.getAmount();
         Ref<EntityStore> targetRef = chunk.getReferenceTo(index);
+        boolean loreDamage = Boolean.TRUE.equals(damage.getIfPresentMetaObject(LoreDamageUtils.META_LORE_DAMAGE));
+        boolean statusDamage = LoreDamageUtils.isStatusDamage(damage);
+        if (statusDamage) damage.putMetaObject(LoreDamageUtils.META_STATUS_DAMAGE, Boolean.TRUE);
+        boolean applyLoreEquipmentBonuses = Boolean.TRUE.equals(
+                damage.getIfPresentMetaObject(LoreDamageUtils.META_APPLY_EQUIPMENT_DAMAGE_BONUSES));
+        boolean elementalComponent = Boolean.TRUE.equals(
+                damage.getIfPresentMetaObject(META_SOCKET_ELEMENTAL_COMPONENT));
 
-        // Get damage source
         Damage.Source source = damage.getSource();
-        if (!(source instanceof Damage.EntitySource entitySource)) {
+        boolean projectileSource = source instanceof Damage.ProjectileSource;
+        Ref<EntityStore> attackerRef = null;
+        if (source instanceof Damage.EntitySource entitySource) {
+            attackerRef = entitySource.getRef();
+        } else if (source instanceof Damage.ProjectileSource projectileDamageSource) {
+            attackerRef = projectileDamageSource.getRef();
+        }
+        if (attackerRef == null || !attackerRef.isValid()) {
+            applyCharacterPathResistance(store, targetRef, damage);
             return;
         }
 
-        Ref<EntityStore> attackerRef = entitySource.getRef();
-        LoreProcHandler.enforceSignatureEnergyLock(store, attackerRef);
-        LoreDamageUtils.traceSignatureEnergy(store, attackerRef, targetRef, "EquipmentRefineEST.before");
-        boolean skipRefine = loreDamage || Boolean.TRUE.equals(damage.getIfPresentMetaObject(META_SKIP_REFORGE));
+        Player attacker = store.getComponent(attackerRef, Player.getComponentType());
+        if (!statusDamage && !elementalComponent) {
+            LoreProcHandler.enforceSignatureEnergyLock(store, attackerRef);
+            LoreDamageUtils.traceSignatureEnergy(store, attackerRef, targetRef, "EquipmentRefineEST.before");
+        }
 
-        // ── Attacker weapon bonus (damage multiplier) ─────────────────────────
-        if (!skipRefine) {
-            Player attacker = store.getComponent(attackerRef, Player.getComponentType());
-            if (attacker != null) {
-                ItemStack weapon = findWeaponInHotbar(attacker);
-                if (weapon != null && ReforgeEquip.isWeapon(weapon)) {
-                    float baseDamage = damage.getAmount();
-                    int upgradeLevel = ReforgeEquip.getLevelFromItem(weapon);
-                    int clampedLevel = clampLevel(upgradeLevel);
-                    double refinementMultiplier = getDamageMultiplier(clampedLevel);
-                    double ascensionMultiplier = AscensionUtils.getAscensionBaseMultiplier(weapon);
-                    double softcoreMultiplier = ReforgeEquip.getSoftcoreStatMultiplier(weapon);
-                    double socketMultiplier = calculateSocketDamageBonus(weapon);
-                    double socketFlat = calculateSocketFlatDamage(weapon);
-                    double attackSpeedPercent = calculateSocketAttackSpeedPercent(weapon);
-                    double partsMultiplier = getPartsDamageMultiplier(weapon);
-                    int voidTier = getRawEssenceTier(weapon, Essence.Type.VOID);
-                    double critChancePercent = calculateSocketCritChancePercent(weapon);
-                    double critDamagePercent = calculateSocketCritDamagePercent(weapon);
+        Float rawAmount = damage.getIfPresentMetaObject(DamageStackDelayEST.META_RAW_AMOUNT);
+        float baseDamage = rawAmount != null && rawAmount > 0.0f ? rawAmount : damage.getAmount();
+        boolean shattered = !statusDamage && !loreDamage && attacker != null
+                && LoreProcHandler.tryApplyFrozenShatter(store, attackerRef, targetRef, damage);
+        if (shattered) baseDamage = damage.getAmount();
+        damage.putMetaObject(DamageStackDelayEST.META_BONUS_BASE_AMOUNT, baseDamage);
 
-                    float newDamage = (float) ((baseDamage
-                            * refinementMultiplier
-                            * ascensionMultiplier
-                            * softcoreMultiplier
-                            * socketMultiplier
-                            * partsMultiplier) + socketFlat);
-                    if (attackSpeedPercent > 0.0) {
-                        // Runtime fallback: convert attack speed bonus into effective DPS multiplier.
-                        newDamage = (float) (newDamage * (1.0 + (attackSpeedPercent / 100.0)));
-                    }
+        // Ordinary projectiles keep their native weapon damage path. The socket system adds
+        // their typed affinity separately, while this listener still applies tree resistance.
+        if (projectileSource && !elementalComponent) {
+            applyCharacterPathResistance(store, targetRef, damage);
+            return;
+        }
 
-                    boolean isCrit = critChancePercent > 0.0
-                            && ThreadLocalRandom.current().nextDouble(100.0) < critChancePercent;
-                    if (isCrit) {
-                        DamageNumberMeta.markCritical(damage);
-                    }
-                    if (isCrit && critDamagePercent > 0.0) {
-                        newDamage = (float) (newDamage * (1.0 + (critDamagePercent / 100.0)));
-                    }
+        boolean skipRefine = statusDamage || (loreDamage && !applyLoreEquipmentBonuses)
+                || Boolean.TRUE.equals(damage.getIfPresentMetaObject(META_SKIP_REFORGE))
+                || elementalComponent;
 
-                    int equippedVoidEssenceCount = countEquippedVoidEssences(attacker, weapon);
-                    float bloodPactDamage = applyVoidTierFiveBloodPact(store, attackerRef, voidTier, equippedVoidEssenceCount);
-                    if (bloodPactDamage > 0f) {
-                        newDamage += bloodPactDamage;
-                    }
+        if (source instanceof Damage.EntityEffectSource && attacker != null) {
+            ItemStack heldWeapon = PlayerInventoryUtils.getHeldItem(attacker);
+            String heldWeaponId = heldWeapon == null || heldWeapon.isEmpty()
+                    || !ReforgeEquip.isWeapon(heldWeapon) ? null : heldWeapon.getItemId();
+            double pathDamagePercent = CharacterPathAddonApi.bonusForWeapon(
+                    attacker, heldWeaponId, Bonus.DAMAGE_PERCENT);
+            if (Double.isFinite(pathDamagePercent) && pathDamagePercent != 0.0d) {
+                damage.setAmount((float) Math.max(0.0d,
+                        damage.getAmount() * (1.0d + pathDamagePercent)));
+            }
+        }
 
-                    WeaponElementalDamageUtils.AffinityDamage affinityDamage =
-                            WeaponElementalDamageUtils.calculateAffinityDamage(weapon, newDamage, store, targetRef);
-                    if (affinityDamage.elementDamagePayload() != null && !affinityDamage.elementDamagePayload().isBlank()) {
-                        damage.putMetaObject(META_WEAPON_ELEMENTAL_DAMAGE, affinityDamage.elementDamagePayload());
-                    }
-                    if (affinityDamage.type() != null && Math.abs(affinityDamage.damageDelta()) > 0.0001f) {
-                        newDamage = Math.max(0f, newDamage + affinityDamage.damageDelta());
-                        markAffinityDamageKind(damage, affinityDamage.type());
-                    }
-                    double brokenWeaponMultiplier = EquipmentDurabilityPenaltyUtils.weaponMultiplier(attacker, weapon);
-                    if (brokenWeaponMultiplier != 1.0d) {
-                        newDamage = (float) Math.max(0.0d, newDamage * brokenWeaponMultiplier);
-                    }
+        if (!skipRefine && attacker != null) {
+            ItemStack weapon = findWeaponInHotbar(attacker);
+            if (weapon != null && ReforgeEquip.isWeapon(weapon)) {
+                int clampedLevel = clampLevel(ReforgeEquip.getLevelFromItem(weapon));
+                double refinementMultiplier = getDamageMultiplier(clampedLevel);
+                double ascensionMultiplier = AscensionUtils.getAscensionBaseMultiplier(weapon);
+                double softcoreMultiplier = ReforgeEquip.getSoftcoreStatMultiplier(weapon);
+                double socketMultiplier = calculateSocketDamageBonus(weapon);
+                double socketFlat = calculateSocketFlatDamage(weapon);
+                double partsMultiplier = getPartsDamageMultiplier(weapon);
+                int voidTier = getRawEssenceTier(weapon, Essence.Type.VOID);
+                double pathDamagePercent = CharacterPathAddonApi.bonusForWeapon(
+                        attacker, weapon.getItemId(), Bonus.DAMAGE_PERCENT);
+                double attackSpeedPercent = calculateSocketAttackSpeedPercent(weapon)
+                        + CharacterPathAddonApi.bonusForWeapon(
+                                attacker, weapon.getItemId(), Bonus.ATTACK_SPEED_PERCENT) * 100.0d;
+                double critChancePercent = Math.min(100.0d, calculateSocketCritChancePercent(weapon)
+                        + CharacterPathAddonApi.bonusForWeapon(
+                                attacker, weapon.getItemId(), Bonus.CRIT_CHANCE_PERCENT) * 100.0d);
+                double critDamagePercent = calculateSocketCritDamagePercent(weapon)
+                        + CharacterPathAddonApi.bonusForWeapon(
+                                attacker, weapon.getItemId(), Bonus.CRIT_DAMAGE_PERCENT) * 100.0d;
 
-                    damage.setAmount(newDamage);
+                boolean isCrit = critChancePercent > 0.0d
+                        && ThreadLocalRandom.current().nextDouble(100.0d) < critChancePercent;
+                if (isCrit) DamageNumberMeta.markCritical(damage);
+                double additivePercent = (refinementMultiplier - 1.0d)
+                        + (ascensionMultiplier - 1.0d)
+                        + (softcoreMultiplier - 1.0d)
+                        + (socketMultiplier - 1.0d)
+                        + (partsMultiplier - 1.0d)
+                        + pathDamagePercent
+                        + (isCrit ? critDamagePercent / 100.0d : 0.0d);
+                double socketFlatScale = Math.min(1.0d, Math.max(0.0d, baseDamage));
+                double appliedSocketFlat = socketFlat * socketFlatScale;
+                float newDamage = (float) (baseDamage + baseDamage * additivePercent + appliedSocketFlat);
 
-                    if (DEBUG_DAMAGE_LOG) {
-                        System.out.println("[SocketReforge][ATK_DMG] attacker=" + attacker.getUuid()
-                                + " weapon=" + weapon.getItemId()
-                                + " base=" + baseDamage
-                                + " refineMult=" + refinementMultiplier
-                                + " softcoreMult=" + softcoreMultiplier
-                                + " socketMult=" + socketMultiplier
-                                + " partsMult=" + partsMultiplier
-                                + " socketFlat=" + socketFlat
-                                + " atkSpd=" + attackSpeedPercent
-                                + " critChance=" + critChancePercent
-                                + " critDamage=" + critDamagePercent
-                                + " critApplied=" + isCrit
-                                + " voidTier=" + voidTier
-                                + " voidEssences=" + equippedVoidEssenceCount
-                                + " bloodPact=" + bloodPactDamage
-                                + " affinity=" + affinityDamage.type()
-                                + " affinityWeight=" + affinityDamage.weight()
-                                + " affinityRate=" + affinityDamage.rate()
-                                + " targetAffinity=" + affinityDamage.targetType()
-                                + " affinityMultiplier=" + affinityDamage.effectivenessMultiplier()
-                                + " affinityDelta=" + affinityDamage.damageDelta()
-                                + " brokenWeaponMultiplier=" + brokenWeaponMultiplier
-                                + " final=" + newDamage);
-                    }
+                int equippedVoidEssenceCount = countEquippedVoidEssences(attacker, weapon);
+                float bloodPactDamage = applyVoidTierFiveBloodPact(
+                        store, attackerRef, voidTier, equippedVoidEssenceCount);
+                if (bloodPactDamage > 0.0f) newDamage += bloodPactDamage;
+
+                double brokenWeaponMultiplier = EquipmentDurabilityPenaltyUtils.weaponMultiplier(attacker, weapon);
+                if (brokenWeaponMultiplier != 1.0d) {
+                    newDamage += (float) (baseDamage * (brokenWeaponMultiplier - 1.0d));
+                }
+                newDamage = Math.max(0.0f, newDamage);
+
+                WeaponElementalDamageUtils.AffinityDamage affinityDamage =
+                        WeaponElementalDamageUtils.calculateAffinityDamage(weapon, baseDamage, store, targetRef);
+                affinityDamage = WeaponElementalDamageUtils.scaleAffinityDamage(
+                        affinityDamage, 1.0d + CharacterPathAddonApi.bonus(attacker, Bonus.ELEMENTAL_DAMAGE));
+                if (affinityDamage.type() != null) {
+                    damage.putMetaObject(META_SOCKET_ELEMENTAL_AFFINITY_HANDLED, Boolean.TRUE);
+                }
+
+                damage.setAmount(newDamage);
+                WeaponElementalDamageUtils.applyNativeAffinityDamage(
+                        commandBuffer, targetRef, damage, affinityDamage);
+                tryScheduleAttackSpeedMultiHit(store, attackerRef, targetRef, attacker, weapon, damage);
+
+                if (DEBUG_DAMAGE_LOG) {
+                    System.out.printf(java.util.Locale.ROOT,
+                            "[SocketReforge][ATK_DMG] attacker=%s weapon=%s base=%.4f additive=%.4f flat=%.4f "
+                                    + "crit=%s speedPct=%.2f affinity=%s final=%.4f%n",
+                            attacker.getUuid(), weapon.getItemId(), baseDamage, additivePercent, appliedSocketFlat,
+                            isCrit, attackSpeedPercent, affinityDamage.type(), newDamage);
                 }
             }
         }
 
-        // ── Defender armor bonus (defense / damage reduction) ─────────────────
-        if (skipRefine && !isPhysicalBleedLoreDamage(damage)) {
-            Player attacker = store.getComponent(attackerRef, Player.getComponentType());
-            if (attacker != null) {
-                ItemStack weapon = findWeaponInHotbar(attacker);
-                if (weapon != null && ReforgeEquip.isWeapon(weapon)) {
-                    float newDamage = damage.getAmount();
-                    WeaponElementalDamageUtils.AffinityDamage affinityDamage =
-                            WeaponElementalDamageUtils.calculateAffinityDamage(weapon, newDamage, store, targetRef);
-                    if (affinityDamage.elementDamagePayload() != null && !affinityDamage.elementDamagePayload().isBlank()) {
-                        damage.putMetaObject(META_WEAPON_ELEMENTAL_DAMAGE,
-                                WeaponElementalDamageUtils.mergeElementDamagePayload(
-                                        damage.getIfPresentMetaObject(META_WEAPON_ELEMENTAL_DAMAGE),
-                                        affinityDamage.elementDamagePayload()));
-                    }
-                    if (affinityDamage.type() != null && Math.abs(affinityDamage.damageDelta()) > 0.0001f) {
-                        newDamage = Math.max(0f, newDamage + affinityDamage.damageDelta());
-                        markAffinityDamageKind(damage, affinityDamage.type());
-                    }
-                    double brokenWeaponMultiplier = EquipmentDurabilityPenaltyUtils.weaponMultiplier(attacker, weapon);
-                    if (brokenWeaponMultiplier != 1.0d) {
-                        newDamage = (float) Math.max(0.0d, newDamage * brokenWeaponMultiplier);
-                    }
-                    damage.setAmount(newDamage);
+        if (skipRefine && !statusDamage && !elementalComponent && !isPhysicalBleedLoreDamage(damage)
+                && attacker != null) {
+            ItemStack weapon = findWeaponInHotbar(attacker);
+            if (weapon != null && ReforgeEquip.isWeapon(weapon)) {
+                float bonusBase = DamageStackDelayEST.getBonusBaseDamage(damage, baseDamage);
+                WeaponElementalDamageUtils.AffinityDamage affinityDamage =
+                        WeaponElementalDamageUtils.calculateAffinityDamage(weapon, bonusBase, store, targetRef);
+                affinityDamage = WeaponElementalDamageUtils.scaleAffinityDamage(affinityDamage,
+                        1.0d + CharacterPathAddonApi.bonus(attacker, Bonus.ELEMENTAL_DAMAGE));
+                if (affinityDamage.type() != null) {
+                    damage.putMetaObject(META_SOCKET_ELEMENTAL_AFFINITY_HANDLED, Boolean.TRUE);
                 }
+                double brokenWeaponMultiplier = EquipmentDurabilityPenaltyUtils.weaponMultiplier(attacker, weapon);
+                if (brokenWeaponMultiplier != 1.0d) {
+                    damage.setAmount(Math.max(0.0f, damage.getAmount()
+                            + (float) (bonusBase * (brokenWeaponMultiplier - 1.0d))));
+                }
+                WeaponElementalDamageUtils.applyNativeAffinityDamage(
+                        commandBuffer, targetRef, damage, affinityDamage);
             }
         }
 
@@ -259,25 +294,82 @@ public class EquipmentRefineEST extends DamageEventSystem {
         if (defender != null) {
             List<ItemStack> armorPieces = getAllEquippedArmor(defender);
             if (!armorPieces.isEmpty()) {
-                double avgDefenseMultiplier = calculateAverageDefenseMultiplier(defender, armorPieces);
-
-                // Get the highest level armor for display purposes
-                int highestLevel = 0;
-                for (ItemStack armor : armorPieces) {
-                    String armorId = getItemId(armor);
-                    if (armorId != null) {
-                        int level = ReforgeEquip.getLevelFromItem(armor);
-                        if (level > highestLevel) highestLevel = level;
-                    }
-                }
-                int clampedLevel = clampLevel(highestLevel);
-
-                float reducedDamage = (float) (damage.getAmount() / avgDefenseMultiplier);
-                damage.setAmount(reducedDamage);
+                damage.setAmount((float) (damage.getAmount()
+                        / calculateAverageDefenseMultiplier(defender, armorPieces)));
             }
+            applyCharacterPathResistance(defender, damage);
         }
 
-        LoreDamageUtils.traceSignatureEnergy(store, attackerRef, targetRef, "EquipmentRefineEST.after");
+        if (!statusDamage && !elementalComponent) {
+            LoreDamageUtils.traceSignatureEnergy(store, attackerRef, targetRef, "EquipmentRefineEST.after");
+        }
+        if (DEBUG_DAMAGE_LOG) {
+            DamageStackDelayEST.logDamageStage("equipment:filter-total", damage,
+                    amountBeforeFilter, damage.getAmount(), "skipRefine=" + skipRefine);
+        }
+    }
+
+    private static void applyCharacterPathResistance(Store<EntityStore> store,
+                                                     Ref<EntityStore> targetRef,
+                                                     Damage damage) {
+        if (store == null || targetRef == null || damage == null) return;
+        Player defender = store.getComponent(targetRef, Player.getComponentType());
+        if (defender != null) applyCharacterPathResistance(defender, damage);
+    }
+
+    private static void applyCharacterPathResistance(Player defender, Damage damage) {
+        if (defender == null || damage == null) return;
+        double resistance = CharacterPathAddonApi.bonus(defender, Bonus.DAMAGE_RESISTANCE);
+        if (!Double.isFinite(resistance) || resistance <= 0.0d) return;
+        resistance = Math.min(0.75d, resistance);
+        damage.setAmount((float) (damage.getAmount() * (1.0d - resistance)));
+    }
+
+    private static void tryScheduleAttackSpeedMultiHit(Store<EntityStore> store,
+                                                        Ref<EntityStore> attackerRef,
+                                                        Ref<EntityStore> targetRef,
+                                                        Player attacker,
+                                                        ItemStack weapon,
+                                                        Damage completedHit) {
+        if (store == null || store.isShutdown() || attackerRef == null || !attackerRef.isValid()
+                || targetRef == null || !targetRef.isValid() || attacker == null || weapon == null
+                || weapon.isEmpty() || !ReforgeEquip.isWeapon(weapon) || completedHit == null
+                || completedHit.getAmount() <= 0.0f || attackerRef.equals(targetRef)
+                || Boolean.TRUE.equals(completedHit.getIfPresentMetaObject(META_ATTACK_SPEED_MULTIHIT_EXTRA))
+                || LoreDamageUtils.isStatusDamage(completedHit)
+                || Boolean.TRUE.equals(completedHit.getIfPresentMetaObject(LoreDamageUtils.META_LORE_DAMAGE))
+                || Boolean.TRUE.equals(completedHit.getIfPresentMetaObject(META_SOCKET_ELEMENTAL_COMPONENT))) {
+            return;
+        }
+
+        double speedBonusPercent = calculateSocketAttackSpeedPercent(weapon)
+                + CharacterPathAddonApi.bonusForWeapon(
+                        attacker, weapon.getItemId(), Bonus.ATTACK_SPEED_PERCENT) * 100.0d;
+        double chancePercent = AttackSpeedMultiHitMath.multiHitChancePercent(speedBonusPercent);
+        if (chancePercent <= 0.0d || ThreadLocalRandom.current().nextDouble(100.0d) >= chancePercent) return;
+
+        float extraAmount = (float) (completedHit.getAmount()
+                * AttackSpeedMultiHitMath.EXTRA_HIT_DAMAGE_FRACTION);
+        if (extraAmount <= 0.0f || !Float.isFinite(extraAmount)) return;
+        DamageCause cause = completedHit.getCause() == null ? DamageCause.PHYSICAL : completedHit.getCause();
+        Damage extraHit = new Damage(new Damage.EntitySource(attackerRef), cause, extraAmount);
+        extraHit.setDamageCauseIndex(completedHit.getDamageCauseIndex());
+        extraHit.putMetaObject(META_ATTACK_SPEED_MULTIHIT_EXTRA, Boolean.TRUE);
+        extraHit.putMetaObject(META_SKIP_REFORGE, Boolean.TRUE);
+        extraHit.putMetaObject(META_SOCKET_ELEMENTAL_AFFINITY_HANDLED, Boolean.TRUE);
+        if (DamageNumberMeta.isCritical(completedHit)) DamageNumberMeta.markCritical(extraHit);
+        String damageKind = DamageNumberMeta.readKindId(completedHit);
+        if (damageKind != null) DamageNumberMeta.markKind(extraHit, damageKind);
+
+        CompletableFuture.delayedExecutor(MULTIHIT_EXTRA_DELAY_MILLIS, TimeUnit.MILLISECONDS).execute(() ->
+                LoreWorldTasks.queue(store, () -> {
+                    if (store.isShutdown() || !attackerRef.isValid() || !targetRef.isValid()) return;
+                    try {
+                        store.invoke(targetRef, extraHit);
+                    } catch (Throwable ignored) {
+                        // The target can disappear between the primary hit and its follow-up.
+                    }
+                }));
     }
 
     /**
@@ -398,7 +490,7 @@ public class EquipmentRefineEST extends DamageEventSystem {
      * Deterministic attack speed from Lightning tier.
      * Tier scaling: +1% per tier (T1..T5 => 1..5%).
      */
-    private double calculateSocketAttackSpeedPercent(ItemStack weapon) {
+    private static double calculateSocketAttackSpeedPercent(ItemStack weapon) {
         double[] stored = SocketManager.getStoredStatBonus(weapon, EssenceEffect.StatType.ATTACK_SPEED);
         if (stored[1] > 0.0) {
             return Math.max(0.0, Math.min(100.0, stored[1]));
@@ -433,7 +525,7 @@ public class EquipmentRefineEST extends DamageEventSystem {
         return Math.max(0.0, Math.min(25.0, voidTier * 5.0));
     }
 
-    private int getEssenceTier(ItemStack weapon, Essence.Type type) {
+    private static int getEssenceTier(ItemStack weapon, Essence.Type type) {
         if (weapon == null || weapon.isEmpty() || type == null) return 0;
         SocketData socketData = SocketManager.getSocketData(weapon);
         if (socketData == null || socketData.getMaxSockets() == 0) return 0;

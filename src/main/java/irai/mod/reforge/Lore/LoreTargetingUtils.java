@@ -19,6 +19,7 @@ import com.hypixel.hytale.server.core.modules.entitystats.EntityStatMap;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.NPCPlugin;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 
 /**
  * Shared targeting and spatial scanning helpers for lore systems.
@@ -294,7 +295,7 @@ public final class LoreTargetingUtils {
             // best-effort
         }
         try {
-            NPCEntity npc = store.getComponent(ref, NPCEntity.getComponentType());
+            NPCComponent npc = store.getComponent(ref, NPCComponent.getComponentType());
             if (npc != null) {
                 String type = npc.getNPCTypeId();
                 if (type != null && !type.isBlank()) {

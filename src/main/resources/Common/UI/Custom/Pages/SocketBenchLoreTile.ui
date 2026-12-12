@@ -1,0 +1,76 @@
+Group #LoreTile {
+  Anchor: (Width: 80, Height: 82);
+  LayoutMode: Full;
+  Group #LoreSocketFrame {
+    Anchor: (Left: 1, Top: 2, Width: 78, Height: 78);
+    LayoutMode: Full;
+    Background: (TexturePath: "../GemSlotEmpty.png", Border: 0);
+    Group #LoreSocketColorNone { Anchor: (Full: 0); Visible: false;
+      Group { Anchor: (Left: 1, Top: 1, Right: 1, Height: 2); Background: #8d98a8; }
+      Group { Anchor: (Left: 1, Bottom: 1, Right: 1, Height: 2); Background: #8d98a8; }
+      Group { Anchor: (Left: 1, Top: 1, Width: 2, Bottom: 1); Background: #8d98a8; }
+      Group { Anchor: (Right: 1, Top: 1, Width: 2, Bottom: 1); Background: #8d98a8; }
+    }
+    Group #LoreSocketColorLocked { Anchor: (Full: 0); Visible: false;
+      Group { Anchor: (Left: 1, Top: 1, Right: 1, Height: 2); Background: #9ca3af; }
+      Group { Anchor: (Left: 1, Bottom: 1, Right: 1, Height: 2); Background: #9ca3af; }
+      Group { Anchor: (Left: 1, Top: 1, Width: 2, Bottom: 1); Background: #9ca3af; }
+      Group { Anchor: (Right: 1, Top: 1, Width: 2, Bottom: 1); Background: #9ca3af; }
+    }
+    Group #LoreSocketColorRed { Anchor: (Full: 0); Visible: false;
+      Group { Anchor: (Left: 1, Top: 1, Right: 1, Height: 2); Background: #FF5555; }
+      Group { Anchor: (Left: 1, Bottom: 1, Right: 1, Height: 2); Background: #FF5555; }
+      Group { Anchor: (Left: 1, Top: 1, Width: 2, Bottom: 1); Background: #FF5555; }
+      Group { Anchor: (Right: 1, Top: 1, Width: 2, Bottom: 1); Background: #FF5555; }
+    }
+    Group #LoreSocketColorBlue { Anchor: (Full: 0); Visible: false;
+      Group { Anchor: (Left: 1, Top: 1, Right: 1, Height: 2); Background: #5599FF; }
+      Group { Anchor: (Left: 1, Bottom: 1, Right: 1, Height: 2); Background: #5599FF; }
+      Group { Anchor: (Left: 1, Top: 1, Width: 2, Bottom: 1); Background: #5599FF; }
+      Group { Anchor: (Right: 1, Top: 1, Width: 2, Bottom: 1); Background: #5599FF; }
+    }
+    Group #LoreSocketColorGreen { Anchor: (Full: 0); Visible: false;
+      Group { Anchor: (Left: 1, Top: 1, Right: 1, Height: 2); Background: #55FF77; }
+      Group { Anchor: (Left: 1, Bottom: 1, Right: 1, Height: 2); Background: #55FF77; }
+      Group { Anchor: (Left: 1, Top: 1, Width: 2, Bottom: 1); Background: #55FF77; }
+      Group { Anchor: (Right: 1, Top: 1, Width: 2, Bottom: 1); Background: #55FF77; }
+    }
+    Group #LoreSocketColorPurple { Anchor: (Full: 0); Visible: false;
+      Group { Anchor: (Left: 1, Top: 1, Right: 1, Height: 2); Background: #AA55FF; }
+      Group { Anchor: (Left: 1, Bottom: 1, Right: 1, Height: 2); Background: #AA55FF; }
+      Group { Anchor: (Left: 1, Top: 1, Width: 2, Bottom: 1); Background: #AA55FF; }
+      Group { Anchor: (Right: 1, Top: 1, Width: 2, Bottom: 1); Background: #AA55FF; }
+    }
+    Group #LoreSocketColorYellow { Anchor: (Full: 0); Visible: false;
+      Group { Anchor: (Left: 1, Top: 1, Right: 1, Height: 2); Background: #FFFF55; }
+      Group { Anchor: (Left: 1, Bottom: 1, Right: 1, Height: 2); Background: #FFFF55; }
+      Group { Anchor: (Left: 1, Top: 1, Width: 2, Bottom: 1); Background: #FFFF55; }
+      Group { Anchor: (Right: 1, Top: 1, Width: 2, Bottom: 1); Background: #FFFF55; }
+    }
+    Group #LoreSocketColorOrange { Anchor: (Full: 0); Visible: false;
+      Group { Anchor: (Left: 1, Top: 1, Right: 1, Height: 2); Background: #FFAA00; }
+      Group { Anchor: (Left: 1, Bottom: 1, Right: 1, Height: 2); Background: #FFAA00; }
+      Group { Anchor: (Left: 1, Top: 1, Width: 2, Bottom: 1); Background: #FFAA00; }
+      Group { Anchor: (Right: 1, Top: 1, Width: 2, Bottom: 1); Background: #FFAA00; }
+    }
+    Group #LoreSocketColorBlack { Anchor: (Full: 0); Visible: false;
+      Group { Anchor: (Left: 1, Top: 1, Right: 1, Height: 2); Background: #777777; }
+      Group { Anchor: (Left: 1, Bottom: 1, Right: 1, Height: 2); Background: #777777; }
+      Group { Anchor: (Left: 1, Top: 1, Width: 2, Bottom: 1); Background: #777777; }
+      Group { Anchor: (Right: 1, Top: 1, Width: 2, Bottom: 1); Background: #777777; }
+    }
+    Group #LoreSocketColorWhite { Anchor: (Full: 0); Visible: false;
+      Group { Anchor: (Left: 1, Top: 1, Right: 1, Height: 2); Background: #FFFFFF; }
+      Group { Anchor: (Left: 1, Bottom: 1, Right: 1, Height: 2); Background: #FFFFFF; }
+      Group { Anchor: (Left: 1, Top: 1, Width: 2, Bottom: 1); Background: #FFFFFF; }
+      Group { Anchor: (Right: 1, Top: 1, Width: 2, Bottom: 1); Background: #FFFFFF; }
+    }
+    Group #LoreSocketColorCyan { Anchor: (Full: 0); Visible: false;
+      Group { Anchor: (Left: 1, Top: 1, Right: 1, Height: 2); Background: #55FFFF; }
+      Group { Anchor: (Left: 1, Bottom: 1, Right: 1, Height: 2); Background: #55FFFF; }
+      Group { Anchor: (Left: 1, Top: 1, Width: 2, Bottom: 1); Background: #55FFFF; }
+      Group { Anchor: (Right: 1, Top: 1, Width: 2, Bottom: 1); Background: #55FFFF; }
+    }
+    ItemIcon #LoreSocketIcon { ItemId: ""; Anchor: (Left: 14, Top: 14, Width: 50, Height: 50); Visible: false; }
+  }
+}

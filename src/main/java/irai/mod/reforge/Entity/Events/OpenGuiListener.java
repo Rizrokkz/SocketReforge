@@ -17,6 +17,7 @@ import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 
 import irai.mod.reforge.Interactions.ReforgeEquip;
+import irai.mod.reforge.Lore.LoreAbsorptionStore;
 import irai.mod.reforge.Common.ResonantRecipeUtils;
 import irai.mod.reforge.Socket.SocketData;
 import irai.mod.reforge.Socket.Socket;
@@ -63,6 +64,11 @@ public class OpenGuiListener {
      * Scans player's inventory and registers tooltips for items with reforge/socket metadata
      */
     private static void scanAndRegisterTooltips(Player player) {
+        int clearedAbsorbedLores = LoreAbsorptionStore.clearAbsorbed(player.getUuid());
+        if (clearedAbsorbedLores > 0) {
+            System.out.println("[SocketReforge] Cleared " + clearedAbsorbedLores
+                    + " legacy absorbed lore entries on player join.");
+        }
         int migratedCount = 0;
         
         // Scan hotbar

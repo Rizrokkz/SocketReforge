@@ -17,28 +17,90 @@ import com.hypixel.hytale.server.core.inventory.container.ItemContainer;
 
 import irai.mod.reforge.Config.LoreConfig;
 import irai.mod.reforge.Common.PlayerInventoryUtils;
+import irai.mod.reforge.Common.UI.UIInventoryUtils;
 import irai.mod.reforge.Interactions.ReforgeEquip;
 import irai.mod.reforge.Lore.LoreAbility;
 import irai.mod.reforge.Lore.LoreAbilityRegistry;
 import irai.mod.reforge.Lore.LoreEffectType;
 import irai.mod.reforge.Lore.LoreGemRegistry;
+import irai.mod.reforge.Lore.LoreSoulstoneUtils;
 import irai.mod.reforge.Socket.ResonanceSystem;
 import irai.mod.reforge.Socket.SocketData;
 import irai.mod.reforge.Socket.SocketManager;
 import irai.mod.reforge.Util.MetadataKeys;
+import irai.mod.reforge.Common.CharacterPathAddonApi;
+import irai.mod.reforge.Common.CharacterPathAddonApi.Bonus;
 
 /**
  * Helpers for reading/writing lore socket metadata and leveling.
  */
 public final class LoreSocketManager {
+    private static final int XP_BONUS_REMAINDER_SCALE = 1000;
     public static final String RUNE_DAMAGE_FEED_ITEM_ID = "Ingredient_Gobliterator_Core";
     public static final String RUNE_MANA_FEED_ITEM_ID = "Ingredient_Enkindled_Resource";
+    public static final String OCTASLASH_RUNE_ITEM_ID = "Rune_Octaslash";
+    public static final String BLOOD_RUSH_RUNE_ITEM_ID = "Rune_BloodRush";
+    public static final String PUMMEL_RUNE_ITEM_ID = "Rune_Pummel";
+    public static final String PUMMEL_RUNE_MAX_TIER_ITEM_ID = "Rune_Pummel_3";
+    public static final String RAZORSTRIKE_RUNE_ITEM_ID = "Rune_Razorstrike";
+    public static final String WOLF_PACK_RUNE_1_ITEM_ID = "Rune_WolfPack_1";
+    public static final String WOLF_PACK_RUNE_2_ITEM_ID = "Rune_WolfPack_2";
+    public static final String WOLF_PACK_RUNE_3_ITEM_ID = "Rune_WolfPack_3";
+    public static final String OMNISLASH_RUNE_3_ITEM_ID = "Rune_Omnislash_3";
+    public static final String OMNISLASH_RUNE_6_ITEM_ID = "Rune_Omnislash_6";
+    public static final String OMNISLASH_RUNE_8_ITEM_ID = "Rune_Omnislash_8";
+    public static final String OMNISLASH_RUNE_12_ITEM_ID = "Rune_Omnislash_12";
+    public static final String MODIFIER_RUNESTONE_PREFIX = "Rune_Modifier_";
+    public static final String CORE_RUNESTONE_PREFIX = "Rune_";
+    public static final String GRAND_SLAM_RUNE_ITEM_ID = "Rune_GrandSlam";
+    public static final String GHASTLY_ESSENCE_ITEM_ID = "Ingredient_Ghastly_Essence";
+    private record ModifierRunestoneDefinition(String spiritId, String abilityId) {}
+
+    private static final ModifierRunestoneDefinition[] CORE_RUNESTONES = {
+            new ModifierRunestoneDefinition("Whale_Humpback", "GrandSlam"),
+            new ModifierRunestoneDefinition("Horse_Skeleton", "Razorstrike"),
+            new ModifierRunestoneDefinition("Skeleton_Burnt_Praetorian", "Whirlwind"),
+            new ModifierRunestoneDefinition("Spirit_Thunder", "Vortexstrike"),
+            new ModifierRunestoneDefinition("Camel", "Big_Arrow"),
+            new ModifierRunestoneDefinition("Horse", "Volley"),
+            new ModifierRunestoneDefinition("Bear_Grizzly", "Berserk"),
+            new ModifierRunestoneDefinition("Spirit_Manafont", "Mana_Font")
+    };
+
+    private static final ModifierRunestoneDefinition[] MODIFIER_RUNESTONES = {
+            new ModifierRunestoneDefinition("Wraith", "Blur"),
+            new ModifierRunestoneDefinition("Spawn_Void", "Fear"),
+            new ModifierRunestoneDefinition("Skeleton_Burnt_Soldier", "Burn"),
+            new ModifierRunestoneDefinition("Zombie_Burnt", "Bleed"),
+            new ModifierRunestoneDefinition("Cow_Undead", "Shrapnel"),
+            new ModifierRunestoneDefinition("Trillodon", "Area_Regeneration"),
+            new ModifierRunestoneDefinition("Crocodile", "Caustic_Finale"),
+            new ModifierRunestoneDefinition("Bison", "Critical_Charge"),
+            new ModifierRunestoneDefinition("Tiger_Sabertooth", "Drain_Life"),
+            new ModifierRunestoneDefinition("Mosshorn_Plain", "Area_Heal"),
+            new ModifierRunestoneDefinition("Mosshorn", "Regeneration"),
+            new ModifierRunestoneDefinition("Toad_Rhino", "Shield"),
+            new ModifierRunestoneDefinition("Bear_Grizzly", "Thorns"),
+            new ModifierRunestoneDefinition("Moose_Bull", "Haste"),
+            new ModifierRunestoneDefinition("Toad_Rhino_Magma", "Inferno"),
+            new ModifierRunestoneDefinition("Hound_Bleached", "Slow"),
+            new ModifierRunestoneDefinition("Leopard_Snow", "Freeze"),
+            new ModifierRunestoneDefinition("Ram", "Shock"),
+            new ModifierRunestoneDefinition("Scorpion", "Poison"),
+            new ModifierRunestoneDefinition("Spirit_Manafont", "Mana_Restore")
+    };
     private static final float RUNE_DAMAGE_BONUS_PER_FEED = 0.10f;
     private static final float RUNE_MANA_REDUCTION_PER_FEED = 0.05f;
     private static final float MIN_RUNE_MANA_COST_MULTIPLIER = 0.40f;
     private static LoreConfig config = new LoreConfig();
 
-    public record SocketedRunestone(String itemId, int slotIndex, int damageFeeds, int manaFeeds) {}
+    public record SocketedRunestone(String itemId, int slotIndex, int damageFeeds, int manaFeeds,
+                                    int level, int feedTier) {
+        public SocketedRunestone(String itemId, int slotIndex, int damageFeeds, int manaFeeds) {
+            this(itemId, slotIndex, damageFeeds, manaFeeds, 0, 0);
+        }
+    }
+    public record SocketedModifierRunestone(String itemId, String spiritId, int slotIndex, int level, int feedTier) {}
     private static final String[] LORE_WEAPON_EXCLUDE_TOKENS = {
             "shield",
             "buckler",
@@ -147,12 +209,14 @@ public final class LoreSocketManager {
         String[] effects = item.getFromMetadataOrNull(MetadataKeys.LORE_SOCKET_EFFECTS, Codec.STRING_ARRAY);
         int[] levels = item.getFromMetadataOrNull(MetadataKeys.LORE_SOCKET_LEVELS, Codec.INT_ARRAY);
         int[] xp = item.getFromMetadataOrNull(MetadataKeys.LORE_SOCKET_XP, Codec.INT_ARRAY);
+        int[] xpBonusRemainders = item.getFromMetadataOrNull(
+                MetadataKeys.LORE_SOCKET_XP_BONUS_REMAINDERS, Codec.INT_ARRAY);
         int[] feedTiers = item.getFromMetadataOrNull(MetadataKeys.LORE_SOCKET_FEED_TIERS, Codec.INT_ARRAY);
         int[] runeDamageFeeds = item.getFromMetadataOrNull(MetadataKeys.LORE_SOCKET_RUNE_DAMAGE_FEEDS, Codec.INT_ARRAY);
         int[] runeManaFeeds = item.getFromMetadataOrNull(MetadataKeys.LORE_SOCKET_RUNE_MANA_FEEDS, Codec.INT_ARRAY);
         int[] locked = item.getFromMetadataOrNull(MetadataKeys.LORE_SOCKET_LOCKED, Codec.INT_ARRAY);
 
-        int count = maxArrayLength(values, runes, colors, spirits, effects, levels, xp, feedTiers,
+        int count = maxArrayLength(values, runes, colors, spirits, effects, levels, xp, xpBonusRemainders, feedTiers,
                 runeDamageFeeds, runeManaFeeds, locked);
         int maxSockets = maxFromMeta != null ? Math.max(0, maxFromMeta) : Math.max(0, count);
         int socketCount = Math.max(count, maxSockets);
@@ -172,6 +236,7 @@ public final class LoreSocketManager {
             socket.setEffectOverride(getString(effects, i));
             socket.setLevel(getInt(levels, i));
             socket.setXp(getInt(xp, i));
+            socket.setXpBonusRemainder(getInt(xpBonusRemainders, i));
             socket.setFeedTier(getInt(feedTiers, i));
             socket.setRuneDamageFeeds(getInt(runeDamageFeeds, i));
             socket.setRuneManaFeeds(getInt(runeManaFeeds, i));
@@ -196,6 +261,7 @@ public final class LoreSocketManager {
                     .withMetadata(MetadataKeys.LORE_SOCKET_EFFECTS, Codec.STRING_ARRAY, new String[0])
                     .withMetadata(MetadataKeys.LORE_SOCKET_LEVELS, Codec.INT_ARRAY, new int[0])
                     .withMetadata(MetadataKeys.LORE_SOCKET_XP, Codec.INT_ARRAY, new int[0])
+                    .withMetadata(MetadataKeys.LORE_SOCKET_XP_BONUS_REMAINDERS, Codec.INT_ARRAY, new int[0])
                     .withMetadata(MetadataKeys.LORE_SOCKET_FEED_TIERS, Codec.INT_ARRAY, new int[0])
                     .withMetadata(MetadataKeys.LORE_SOCKET_RUNE_DAMAGE_FEEDS, Codec.INT_ARRAY, new int[0])
                     .withMetadata(MetadataKeys.LORE_SOCKET_RUNE_MANA_FEEDS, Codec.INT_ARRAY, new int[0])
@@ -217,6 +283,7 @@ public final class LoreSocketManager {
         String[] effects = new String[socketCount];
         int[] levels = new int[socketCount];
         int[] xp = new int[socketCount];
+        int[] xpBonusRemainders = new int[socketCount];
         int[] feedTiers = new int[socketCount];
         int[] runeDamageFeeds = new int[socketCount];
         int[] runeManaFeeds = new int[socketCount];
@@ -231,6 +298,7 @@ public final class LoreSocketManager {
             effects[i] = safeString(socket.getEffectOverride());
             levels[i] = Math.max(0, socket.getLevel());
             xp[i] = Math.max(0, socket.getXp());
+            xpBonusRemainders[i] = socket.getXpBonusRemainder();
             feedTiers[i] = Math.max(0, socket.getFeedTier());
             runeDamageFeeds[i] = Math.max(0, socket.getRuneDamageFeeds());
             runeManaFeeds[i] = Math.max(0, socket.getRuneManaFeeds());
@@ -246,6 +314,7 @@ public final class LoreSocketManager {
                 .withMetadata(MetadataKeys.LORE_SOCKET_EFFECTS, Codec.STRING_ARRAY, effects)
                 .withMetadata(MetadataKeys.LORE_SOCKET_LEVELS, Codec.INT_ARRAY, levels)
                 .withMetadata(MetadataKeys.LORE_SOCKET_XP, Codec.INT_ARRAY, xp)
+                .withMetadata(MetadataKeys.LORE_SOCKET_XP_BONUS_REMAINDERS, Codec.INT_ARRAY, xpBonusRemainders)
                 .withMetadata(MetadataKeys.LORE_SOCKET_FEED_TIERS, Codec.INT_ARRAY, feedTiers)
                 .withMetadata(MetadataKeys.LORE_SOCKET_RUNE_DAMAGE_FEEDS, Codec.INT_ARRAY, runeDamageFeeds)
                 .withMetadata(MetadataKeys.LORE_SOCKET_RUNE_MANA_FEEDS, Codec.INT_ARRAY, runeManaFeeds)
@@ -390,6 +459,7 @@ public final class LoreSocketManager {
                 socket.setEffectOverride("");
                 socket.setLevel(0);
                 socket.setXp(0);
+                socket.setXpBonusRemainder(0);
                 socket.setFeedTier(0);
                 socket.setLocked(false);
                 changed = true;
@@ -517,8 +587,8 @@ public final class LoreSocketManager {
             case DAMAGE_TARGET, DAMAGE_ATTACKER, APPLY_BLEED, APPLY_POISON, DRAIN_LIFE -> EFFECT_TIER_3;
             case APPLY_BURN, APPLY_SHOCK, APPLY_FREEZE, APPLY_ROOT -> EFFECT_TIER_4;
             case APPLY_STUN, APPLY_FEAR, DOUBLE_CAST, MULTI_HIT, CRIT_CHARGE, BERSERK,
-                    SUMMON_WOLF_PACK, CHARGE_ATTACK, OMNISLASH, OCTASLASH, VORTEXSTRIKE, PUMMEL, BLOOD_RUSH,
-                    CAUSTIC_FINALE, SHRAPNEL_FINALE, BURN_FINALE -> EFFECT_TIER_5;
+                    SUMMON_WOLF_PACK, CHARGE_ATTACK, OMNISLASH, OCTASLASH, RUNE_OCTASLASH, VORTEXSTRIKE, PUMMEL, BLOOD_RUSH,
+                    CAUSTIC_FINALE, SHRAPNEL_FINALE, BURN_FINALE, CORE_ABILITY_RUNE -> EFFECT_TIER_5;
         };
     }
 
@@ -562,6 +632,10 @@ public final class LoreSocketManager {
     }
 
     public static boolean addProcXp(LoreSocketData data, int slotIndex) {
+        return addProcXp(data, slotIndex, null);
+    }
+
+    public static boolean addProcXp(LoreSocketData data, int slotIndex, Player player) {
         if (data == null) {
             return false;
         }
@@ -580,10 +654,463 @@ public final class LoreSocketManager {
 
         int beforeXp = socket.getXp();
         int beforeLevel = socket.getLevel();
-        socket.setXp(beforeXp + Math.max(1, config.getXpPerProc()));
+        int baseXp = Math.max(1, config.getXpPerProc());
+        int bonusXp = 0;
+        if (player != null) {
+            double configuredBonusRate = CharacterPathAddonApi.bonus(player, Bonus.LORE_XP_GAIN_PERCENT);
+            double maxBonusRate = Math.max(0.0d, (Integer.MAX_VALUE - (double) baseXp) / baseXp);
+            double bonusRate = Double.isFinite(configuredBonusRate)
+                    ? Math.max(0.0d, Math.min(maxBonusRate, configuredBonusRate))
+                    : 0.0d;
+            long accruedMilliXp = Math.round(baseXp * bonusRate * XP_BONUS_REMAINDER_SCALE)
+                    + socket.getXpBonusRemainder();
+            bonusXp = (int) Math.min(Integer.MAX_VALUE - (long) baseXp,
+                    accruedMilliXp / XP_BONUS_REMAINDER_SCALE);
+            socket.setXpBonusRemainder((int) (accruedMilliXp % XP_BONUS_REMAINDER_SCALE));
+        }
+        socket.setXp((int) Math.min(Integer.MAX_VALUE, (long) beforeXp + baseXp + bonusXp));
 
         boolean leveled = applyStoredXp(socket);
         return leveled || socket.getXp() != beforeXp || socket.getLevel() != beforeLevel;
+    }
+
+    public static boolean isOctaslashSpirit(String spiritId) {
+        LoreAbility ability = LoreAbilityRegistry.getAbility(spiritId);
+        return ability != null && ability.getEffectType() == LoreEffectType.RUNE_OCTASLASH;
+    }
+
+    public static boolean isMaxLevelOctaslashLore(LoreSocketData.LoreSocket socket) {
+        return socket != null && socket.hasSpirit()
+                && socket.getLevel() >= Math.max(1, config.getMaxLevel())
+                && isOctaslashSpirit(socket.getSpiritId());
+    }
+
+    public static boolean isOmnislashSpirit(String spiritId) {
+        LoreAbility ability = LoreAbilityRegistry.getAbility(spiritId);
+        return ability != null && ability.getEffectType() == LoreEffectType.OMNISLASH;
+    }
+
+    public static boolean isMaxLevelOmnislashLore(LoreSocketData.LoreSocket socket) {
+        return socket != null && socket.hasSpirit()
+                && socket.getLevel() >= Math.max(1, config.getMaxLevel())
+                && isOmnislashSpirit(socket.getSpiritId());
+    }
+
+    public static boolean isBloodRushSpirit(String spiritId) {
+        LoreAbility ability = LoreAbilityRegistry.getAbility(spiritId);
+        return ability != null && ability.getEffectType() == LoreEffectType.BLOOD_RUSH;
+    }
+
+    public static boolean isMaxLevelBloodRushLore(LoreSocketData.LoreSocket socket) {
+        return socket != null && socket.hasSpirit()
+                && socket.getLevel() >= Math.max(1, config.getMaxLevel())
+                && isBloodRushSpirit(socket.getSpiritId());
+    }
+
+    public static boolean isPummelSpirit(String spiritId) {
+        LoreAbility ability = LoreAbilityRegistry.getAbility(spiritId);
+        return ability != null && ability.getEffectType() == LoreEffectType.PUMMEL;
+    }
+
+    public static boolean isMaxLevelPummelLore(LoreSocketData.LoreSocket socket) {
+        return socket != null && socket.hasSpirit()
+                && socket.getLevel() >= Math.max(1, config.getMaxLevel())
+                && isPummelSpirit(socket.getSpiritId());
+    }
+
+    public static boolean isWolfPackSpirit(String spiritId) {
+        LoreAbility ability = LoreAbilityRegistry.getAbility(spiritId);
+        return ability != null && ability.getEffectType() == LoreEffectType.SUMMON_WOLF_PACK;
+    }
+
+    public static boolean isMaxLevelWolfPackLore(LoreSocketData.LoreSocket socket) {
+        return socket != null && socket.hasSpirit()
+                && socket.getLevel() >= Math.max(1, config.getMaxLevel())
+                && socket.getFeedTier() >= 1
+                && isWolfPackSpirit(socket.getSpiritId());
+    }
+
+    public static boolean isModifierRunestoneSpirit(String spiritId) {
+        return resolveModifierRunestoneItemId(spiritId) != null;
+    }
+
+    public static boolean isCoreAbilityRunestoneSpirit(String spiritId) {
+        return resolveCoreAbilityRunestoneItemId(spiritId) != null;
+    }
+
+    /** Core ability lore can be extracted after its first feed threshold unlocks a rune tier. */
+    public static boolean isExtractableCoreAbilityLore(LoreSocketData.LoreSocket socket) {
+        return socket != null && socket.hasSpirit()
+                && socket.getFeedTier() >= 1
+                && isCoreAbilityRunestoneSpirit(socket.getSpiritId());
+    }
+
+    public static String resolveCoreAbilityRunestoneItemId(String spiritId) {
+        if (spiritId == null || spiritId.isBlank()) {
+            return null;
+        }
+        for (ModifierRunestoneDefinition runestone : CORE_RUNESTONES) {
+            if (runestone.spiritId().equalsIgnoreCase(spiritId.trim())) {
+                return switch (runestone.abilityId()) {
+                    case "Volley" -> CORE_RUNESTONE_PREFIX + "Volley_3";
+                    case "Big_Arrow" -> CORE_RUNESTONE_PREFIX + "Big_Arrow_1";
+                    case "Mana_Font" -> CORE_RUNESTONE_PREFIX + "Mana_Font_1";
+                    case "GrandSlam" -> GRAND_SLAM_RUNE_ITEM_ID;
+                    default -> CORE_RUNESTONE_PREFIX + runestone.abilityId();
+                };
+            }
+        }
+        return null;
+    }
+
+    public static String resolveCoreAbilityRunestoneItemId(String spiritId, int feedTier) {
+        if (spiritId != null && spiritId.equalsIgnoreCase("Horse")) {
+            int maxTier = Math.max(1, getMaxRuneFeedThresholds());
+            int tier = Math.max(0, Math.min(maxTier, feedTier));
+            int arrowCount = tier >= maxTier ? 6
+                    : tier * 3 >= maxTier * 2 ? 5
+                    : tier * 3 >= maxTier ? 4
+                    : 3;
+            return CORE_RUNESTONE_PREFIX + "Volley_" + arrowCount;
+        }
+        if (spiritId != null && spiritId.equalsIgnoreCase("Spirit_Thunder")) {
+            int rank = resolveFeedRank(feedTier, 4);
+            return rank == 1
+                    ? CORE_RUNESTONE_PREFIX + "Vortexstrike"
+                    : CORE_RUNESTONE_PREFIX + "Vortexstrike_" + (rank - 1);
+        }
+        if (spiritId != null && spiritId.equalsIgnoreCase("Camel")) {
+            int rank = resolveFeedRank(feedTier, 3);
+            return CORE_RUNESTONE_PREFIX + "Big_Arrow_" + rank;
+        }
+        if (spiritId != null && spiritId.equalsIgnoreCase("Horse_Skeleton")) {
+            int rank = resolveFeedRank(feedTier, 4);
+            return rank == 1 ? RAZORSTRIKE_RUNE_ITEM_ID
+                    : RAZORSTRIKE_RUNE_ITEM_ID + "_" + (rank - 1);
+        }
+        if (spiritId != null && spiritId.equalsIgnoreCase("Spirit_Manafont")) {
+            int rank = resolveFeedRank(feedTier, 4);
+            return CORE_RUNESTONE_PREFIX + "Mana_Font_" + rank;
+        }
+        if (spiritId != null && spiritId.equalsIgnoreCase("Whale_Humpback")) {
+            int rank = resolveFeedRank(feedTier, 2);
+            return rank == 1 ? CORE_RUNESTONE_PREFIX + "GrandSlam_1" : GRAND_SLAM_RUNE_ITEM_ID;
+        }
+        if (spiritId != null && spiritId.equalsIgnoreCase("Skeleton_Burnt_Praetorian")) {
+            int rank = resolveFeedRank(feedTier, 3);
+            return rank == 1 ? CORE_RUNESTONE_PREFIX + "Whirlwind"
+                    : CORE_RUNESTONE_PREFIX + "Whirlwind_" + (rank - 1);
+        }
+        return resolveCoreAbilityRunestoneItemId(spiritId);
+    }
+
+    private static int resolveFeedRank(int feedTier, int rankCount) {
+        int maxTier = Math.max(1, getMaxRuneFeedThresholds());
+        int tier = Math.max(0, Math.min(maxTier, feedTier));
+        return Math.max(1, Math.min(rankCount,
+                (int) Math.ceil((tier / (double) maxTier) * rankCount)));
+    }
+
+    public static String resolveCoreAbilityRunestoneSpiritId(String itemId) {
+        if (itemId == null || itemId.isBlank()) {
+            return null;
+        }
+        if (GRAND_SLAM_RUNE_ITEM_ID.equalsIgnoreCase(itemId.trim())) {
+            return "Whale_Humpback";
+        }
+        for (ModifierRunestoneDefinition runestone : CORE_RUNESTONES) {
+            if ("Volley".equals(runestone.abilityId())
+                    && itemId.trim().toLowerCase(Locale.ROOT).matches("rune_volley(?:_[3-6])?")) {
+                return runestone.spiritId();
+            }
+            if ("Big_Arrow".equals(runestone.abilityId())
+                    && itemId.trim().toLowerCase(Locale.ROOT).matches("rune_big_arrow_[1-3]")) {
+                return runestone.spiritId();
+            }
+            if ("Mana_Font".equals(runestone.abilityId())
+                    && itemId.trim().toLowerCase(Locale.ROOT).matches("rune_mana_font_[1-4]")) {
+                return runestone.spiritId();
+            }
+            if ("Razorstrike".equals(runestone.abilityId())
+                    && itemId.trim().toLowerCase(Locale.ROOT).matches("rune_razorstrike(?:_[1-3])?")) {
+                return runestone.spiritId();
+            }
+            if ("Whirlwind".equals(runestone.abilityId())
+                    && itemId.trim().toLowerCase(Locale.ROOT).matches("rune_whirlwind(?:_[1-2])?")) {
+                return runestone.spiritId();
+            }
+            if ((CORE_RUNESTONE_PREFIX + runestone.abilityId()).equalsIgnoreCase(itemId.trim())) {
+                return runestone.spiritId();
+            }
+        }
+        return null;
+    }
+
+    public static boolean isMaxLevelModifierLore(LoreSocketData.LoreSocket socket) {
+        return socket != null && socket.hasSpirit()
+                && socket.getLevel() >= Math.max(1, config.getMaxLevel())
+                && isModifierRunestoneSpirit(socket.getSpiritId());
+    }
+
+    public static String resolveWolfPackRuneItemId(int feedTier) {
+        return switch (LoreAbility.resolveWolfPackTier(feedTier)) {
+            case 2 -> WOLF_PACK_RUNE_2_ITEM_ID;
+            case 3 -> WOLF_PACK_RUNE_3_ITEM_ID;
+            default -> WOLF_PACK_RUNE_1_ITEM_ID;
+        };
+    }
+
+    /** Returns the current feed-stage rune; max-level Omnislash upgrades to twelve slashes. */
+    public static String resolveOmnislashRuneItemId(int level, int feedTier) {
+        if (level >= Math.max(1, config.getMaxLevel())) {
+            return OMNISLASH_RUNE_12_ITEM_ID;
+        }
+        int maxThresholds = getMaxRuneFeedThresholds();
+        if (maxThresholds <= 0) {
+            return OMNISLASH_RUNE_3_ITEM_ID;
+        }
+        int firstUpgrade = Math.max(1, (maxThresholds + 2) / 3);
+        int secondUpgrade = Math.max(firstUpgrade + 1, (2 * maxThresholds + 2) / 3);
+        int tier = Math.max(0, feedTier);
+        if (tier < firstUpgrade) {
+            return OMNISLASH_RUNE_3_ITEM_ID;
+        }
+        if (tier < secondUpgrade) {
+            return OMNISLASH_RUNE_6_ITEM_ID;
+        }
+        return OMNISLASH_RUNE_8_ITEM_ID;
+    }
+
+    public static int resolveOmnislashRuneHitCount(int level, int feedTier) {
+        return switch (resolveOmnislashRuneItemId(level, feedTier)) {
+            case OMNISLASH_RUNE_6_ITEM_ID -> 6;
+            case OMNISLASH_RUNE_8_ITEM_ID -> 8;
+            case OMNISLASH_RUNE_12_ITEM_ID -> 12;
+            default -> 3;
+        };
+    }
+
+    /** Consumes Ghastly Essence, clears a max-level Octaslash Lore, and grants its ability rune. */
+    public static boolean tryExtractOctaslashRune(Player player,
+                                                  LoreSocketData data,
+                                                  int slotIndex) {
+        if (player == null || player.getInventory() == null || data == null) {
+            return false;
+        }
+        LoreSocketData.LoreSocket socket = data.getSocket(slotIndex);
+        if (!isMaxLevelOctaslashLore(socket)) {
+            return false;
+        }
+
+        String[] essenceId = {GHASTLY_ESSENCE_ITEM_ID};
+        if (!consumeFromInventory(player, essenceId, 1)) {
+            return false;
+        }
+
+        ItemStack rune = new ItemStack(OCTASLASH_RUNE_ITEM_ID, 1);
+        if (!UIInventoryUtils.addItemToInventory(player, rune)) {
+            // Consuming the essence freed stack capacity or a slot, so this restores the cost.
+            UIInventoryUtils.addItemToInventory(player, new ItemStack(GHASTLY_ESSENCE_ITEM_ID, 1));
+            return false;
+        }
+
+        clearSocketGem(socket);
+        return true;
+    }
+
+    /** Consumes Ghastly Essence, clears a max-level Omnislash Lore, and grants its final rune. */
+    public static boolean tryExtractOmnislashRune(Player player,
+                                                  LoreSocketData data,
+                                                  int slotIndex) {
+        if (player == null || player.getInventory() == null || data == null) {
+            return false;
+        }
+        LoreSocketData.LoreSocket socket = data.getSocket(slotIndex);
+        if (!isMaxLevelOmnislashLore(socket)) {
+            return false;
+        }
+
+        if (!consumeFromInventory(player, new String[]{GHASTLY_ESSENCE_ITEM_ID}, 1)) {
+            return false;
+        }
+
+        ItemStack rune = new ItemStack(OMNISLASH_RUNE_12_ITEM_ID, 1);
+        if (!UIInventoryUtils.addItemToInventory(player, rune)) {
+            UIInventoryUtils.addItemToInventory(player, new ItemStack(GHASTLY_ESSENCE_ITEM_ID, 1));
+            return false;
+        }
+
+        clearSocketGem(socket);
+        return true;
+    }
+
+    /** Consumes Ghastly Essence, clears a max-level Blood Rush Lore, and grants its ability rune. */
+    public static boolean tryExtractBloodRushRune(Player player,
+                                                  LoreSocketData data,
+                                                  int slotIndex) {
+        if (player == null || player.getInventory() == null || data == null) {
+            return false;
+        }
+        LoreSocketData.LoreSocket socket = data.getSocket(slotIndex);
+        if (!isMaxLevelBloodRushLore(socket)) {
+            return false;
+        }
+
+        if (!consumeFromInventory(player, new String[]{GHASTLY_ESSENCE_ITEM_ID}, 1)) {
+            return false;
+        }
+
+        ItemStack rune = new ItemStack(BLOOD_RUSH_RUNE_ITEM_ID, 1);
+        if (!UIInventoryUtils.addItemToInventory(player, rune)) {
+            UIInventoryUtils.addItemToInventory(player, new ItemStack(GHASTLY_ESSENCE_ITEM_ID, 1));
+            return false;
+        }
+
+        clearSocketGem(socket);
+        return true;
+    }
+
+    /** Consumes Ghastly Essence, clears a max-level Pummel Lore, and grants its ability rune. */
+    public static boolean tryExtractPummelRune(Player player,
+                                               LoreSocketData data,
+                                               int slotIndex) {
+        if (player == null || player.getInventory() == null || data == null) {
+            return false;
+        }
+        LoreSocketData.LoreSocket socket = data.getSocket(slotIndex);
+        if (!isMaxLevelPummelLore(socket)) {
+            return false;
+        }
+
+        if (!consumeFromInventory(player, new String[]{GHASTLY_ESSENCE_ITEM_ID}, 1)) {
+            return false;
+        }
+
+        ItemStack rune = new ItemStack(PUMMEL_RUNE_MAX_TIER_ITEM_ID, 1);
+        if (!UIInventoryUtils.addItemToInventory(player, rune)) {
+            UIInventoryUtils.addItemToInventory(player, new ItemStack(GHASTLY_ESSENCE_ITEM_ID, 1));
+            return false;
+        }
+
+        clearSocketGem(socket);
+        return true;
+    }
+
+    /** Consumes Ghastly Essence and extracts the wolf rune matching the Lore's feed tier. */
+    public static boolean tryExtractWolfPackRune(Player player,
+                                                 LoreSocketData data,
+                                                 int slotIndex) {
+        if (player == null || player.getInventory() == null || data == null) {
+            return false;
+        }
+        LoreSocketData.LoreSocket socket = data.getSocket(slotIndex);
+        if (!isMaxLevelWolfPackLore(socket)) {
+            return false;
+        }
+
+        String runeItemId = resolveWolfPackRuneItemId(socket.getFeedTier());
+        if (!consumeFromInventory(player, new String[]{GHASTLY_ESSENCE_ITEM_ID}, 1)) {
+            return false;
+        }
+
+        if (!UIInventoryUtils.addItemToInventory(player, new ItemStack(runeItemId, 1))) {
+            UIInventoryUtils.addItemToInventory(player, new ItemStack(GHASTLY_ESSENCE_ITEM_ID, 1));
+            return false;
+        }
+
+        clearSocketGem(socket);
+        return true;
+    }
+
+    /** Consumes Ghastly Essence and extracts a max-level spirit as a passive modifier runestone. */
+    public static boolean tryExtractModifierRunestone(Player player,
+                                                      LoreSocketData data,
+                                                      int slotIndex) {
+        if (player == null || player.getInventory() == null || data == null) {
+            return false;
+        }
+        LoreSocketData.LoreSocket socket = data.getSocket(slotIndex);
+        if (!isMaxLevelModifierLore(socket)) {
+            return false;
+        }
+
+        String spiritId = socket.getSpiritId();
+        String itemId = resolveModifierRunestoneItemId(spiritId);
+        if (itemId == null || !consumeFromInventory(player, new String[]{GHASTLY_ESSENCE_ITEM_ID}, 1)) {
+            return false;
+        }
+
+        ItemStack rune = new ItemStack(itemId, 1)
+                .withMetadata(MetadataKeys.LORE_MODIFIER_RUNESTONE_LEVEL, Codec.INTEGER, socket.getLevel())
+                .withMetadata(MetadataKeys.LORE_MODIFIER_RUNESTONE_FEED_TIER, Codec.INTEGER, socket.getFeedTier());
+        if (!UIInventoryUtils.addItemToInventory(player, rune)) {
+            UIInventoryUtils.addItemToInventory(player, new ItemStack(GHASTLY_ESSENCE_ITEM_ID, 1));
+            return false;
+        }
+
+        clearSocketGem(socket);
+        return true;
+    }
+
+    /** Extracts the mapped Core ability rune after its first feed threshold. */
+    public static boolean tryExtractCoreAbilityRunestone(Player player,
+                                                         LoreSocketData data,
+                                                         int slotIndex) {
+        if (player == null || player.getInventory() == null || data == null) {
+            return false;
+        }
+        LoreSocketData.LoreSocket socket = data.getSocket(slotIndex);
+        if (!isExtractableCoreAbilityLore(socket)) {
+            return false;
+        }
+        String spiritId = socket.getSpiritId();
+        String itemId = resolveCoreAbilityRunestoneItemId(spiritId, socket.getFeedTier());
+        if (itemId == null || !consumeFromInventory(player, new String[]{GHASTLY_ESSENCE_ITEM_ID}, 1)) {
+            return false;
+        }
+        ItemStack rune = new ItemStack(itemId, 1)
+                .withMetadata(MetadataKeys.LORE_MODIFIER_RUNESTONE_LEVEL, Codec.INTEGER, socket.getLevel())
+                .withMetadata(MetadataKeys.LORE_MODIFIER_RUNESTONE_FEED_TIER, Codec.INTEGER, socket.getFeedTier());
+        if (!UIInventoryUtils.addItemToInventory(player, rune)) {
+            UIInventoryUtils.addItemToInventory(player, new ItemStack(GHASTLY_ESSENCE_ITEM_ID, 1));
+            return false;
+        }
+        clearSocketGem(socket);
+        return true;
+    }
+
+    /** Extracts a Rune Delta socketed ability runestone and preserves its feed upgrades on the item. */
+    public static boolean tryExtractRuneDeltaAbilityRunestone(Player player,
+                                                              LoreSocketData data,
+                                                              int slotIndex) {
+        if (player == null || player.getInventory() == null || data == null
+                || slotIndex < 0 || slotIndex >= data.getSocketCount()) {
+            return false;
+        }
+        LoreSocketData.LoreSocket socket = data.getSocket(slotIndex);
+        if (socket == null || !socket.hasRune() || !isAbilityRunestoneId(socket.getRuneItemId())
+                || !consumeFromInventory(player, new String[]{GHASTLY_ESSENCE_ITEM_ID}, 1)) {
+            return false;
+        }
+
+        ItemStack rune = new ItemStack(socket.getRuneItemId(), 1)
+                .withMetadata(MetadataKeys.LORE_RUNESTONE_DAMAGE_FEEDS, Codec.INTEGER,
+                        socket.getRuneDamageFeeds())
+                .withMetadata(MetadataKeys.LORE_RUNESTONE_MANA_FEEDS, Codec.INTEGER,
+                        socket.getRuneManaFeeds());
+        if (socket.getLevel() > 0 || socket.getFeedTier() > 0) {
+            rune = rune.withMetadata(MetadataKeys.LORE_MODIFIER_RUNESTONE_LEVEL, Codec.INTEGER,
+                            socket.getLevel())
+                    .withMetadata(MetadataKeys.LORE_MODIFIER_RUNESTONE_FEED_TIER, Codec.INTEGER,
+                            socket.getFeedTier());
+        }
+        if (!UIInventoryUtils.addItemToInventory(player, rune)) {
+            UIInventoryUtils.addItemToInventory(player, new ItemStack(GHASTLY_ESSENCE_ITEM_ID, 1));
+            return false;
+        }
+
+        clearSocketGem(socket);
+        return true;
     }
 
     public static boolean applyStoredXp(LoreSocketData.LoreSocket socket) {
@@ -706,6 +1233,16 @@ public final class LoreSocketManager {
                 * Math.round(RUNE_MANA_REDUCTION_PER_FEED * 100f);
     }
 
+    public static float getLoreCooldownMultiplier(int feedTier) {
+        long referenceCooldownMs = 10_000L;
+        long scaledCooldownMs = LoreAbility.scaleCooldownMs(referenceCooldownMs, Math.max(0, feedTier));
+        return Math.max(0.40f, Math.min(1.0f, scaledCooldownMs / (float) referenceCooldownMs));
+    }
+
+    public static int getLoreCooldownReductionPercent(int feedTier) {
+        return Math.max(0, Math.round((1.0f - getLoreCooldownMultiplier(feedTier)) * 100.0f));
+    }
+
     public static int getRuneUpgradeLevel(LoreSocketData.LoreSocket socket) {
         return socket == null ? 0 : getRuneUpgradeLevel(socket.getRuneDamageFeeds(), socket.getRuneManaFeeds());
     }
@@ -798,6 +1335,7 @@ public final class LoreSocketManager {
         socket.setEffectOverride("");
         socket.setLevel(0);
         socket.setXp(0);
+        socket.setXpBonusRemainder(0);
         socket.setFeedTier(0);
         socket.setRuneDamageFeeds(0);
         socket.setRuneManaFeeds(0);
@@ -814,12 +1352,13 @@ public final class LoreSocketManager {
             if (itemId == null || itemId.isBlank()) {
                 continue;
             }
-            if (consumeFromContainer(hotbar, itemId, amount)) {
-                return true;
+            long available = countInContainer(hotbar, itemId) + countInContainer(storage, itemId);
+            if (available < amount) {
+                continue;
             }
-            if (consumeFromContainer(storage, itemId, amount)) {
-                return true;
-            }
+            int remaining = consumeFromContainer(hotbar, itemId, amount);
+            if (remaining > 0) remaining = consumeFromContainer(storage, itemId, remaining);
+            return remaining == 0;
         }
         return false;
     }
@@ -866,11 +1405,12 @@ public final class LoreSocketManager {
         return false;
     }
 
-    private static boolean consumeFromContainer(ItemContainer container, String itemId, int amount) {
-        if (container == null || itemId == null || itemId.isBlank() || amount <= 0) {
-            return false;
+    private static long countInContainer(ItemContainer container, String itemId) {
+        if (container == null || itemId == null || itemId.isBlank()) {
+            return 0L;
         }
         String target = itemId.trim().toLowerCase(Locale.ROOT);
+        long total = 0L;
         for (short slot = 0; slot < container.getCapacity(); slot++) {
             ItemStack stack = container.getItemStack(slot);
             if (stack == null || stack.isEmpty() || stack.getItemId() == null) {
@@ -879,13 +1419,29 @@ public final class LoreSocketManager {
             if (!stack.getItemId().trim().toLowerCase(Locale.ROOT).equals(target)) {
                 continue;
             }
-            if (stack.getQuantity() < amount) {
+            total += Math.max(0, stack.getQuantity());
+        }
+        return total;
+    }
+
+    private static int consumeFromContainer(ItemContainer container, String itemId, int amount) {
+        if (container == null || itemId == null || itemId.isBlank() || amount <= 0) {
+            return amount;
+        }
+        String target = itemId.trim().toLowerCase(Locale.ROOT);
+        int remaining = amount;
+        for (short slot = 0; slot < container.getCapacity() && remaining > 0; slot++) {
+            ItemStack stack = container.getItemStack(slot);
+            if (stack == null || stack.isEmpty() || stack.getItemId() == null
+                    || !stack.getItemId().trim().toLowerCase(Locale.ROOT).equals(target)) {
                 continue;
             }
-            container.removeItemStackFromSlot(slot, amount, false, false);
-            return true;
+            int take = Math.min(remaining, Math.max(0, stack.getQuantity()));
+            if (take <= 0) continue;
+            container.removeItemStackFromSlot(slot, take, false, false);
+            remaining -= take;
         }
-        return false;
+        return remaining;
     }
 
     private static int getXpRequired(int currentLevel) {
@@ -958,7 +1514,7 @@ public final class LoreSocketManager {
     }
 
     public static boolean isAbilityRunestone(ItemStack item) {
-        if (item == null || item.isEmpty()) {
+        if (item == null || item.isEmpty() || LoreSoulstoneUtils.isInfusedSoulstone(item)) {
             return false;
         }
         Item config = item.getItem();
@@ -967,6 +1523,86 @@ public final class LoreSocketManager {
         }
         String rootId = ability.getCastRootId();
         return rootId != null && !rootId.isBlank();
+    }
+
+    public static boolean isAbilityRunestoneId(String itemId) {
+        return itemId != null && !itemId.isBlank() && isAbilityRunestone(new ItemStack(itemId.trim(), 1));
+    }
+
+    public static int getRunestoneDamageFeeds(ItemStack item) {
+        Integer feeds = item == null ? null
+                : item.getFromMetadataOrNull(MetadataKeys.LORE_RUNESTONE_DAMAGE_FEEDS, Codec.INTEGER);
+        return Math.max(0, feeds == null ? 0 : feeds);
+    }
+
+    public static int getRunestoneManaFeeds(ItemStack item) {
+        Integer feeds = item == null ? null
+                : item.getFromMetadataOrNull(MetadataKeys.LORE_RUNESTONE_MANA_FEEDS, Codec.INTEGER);
+        return Math.max(0, feeds == null ? 0 : feeds);
+    }
+
+    public static boolean hasCoreAbilityRunestoneProgression(ItemStack item) {
+        if (!isAbilityRunestone(item)) {
+            return false;
+        }
+        return item.getFromMetadataOrNull(MetadataKeys.LORE_MODIFIER_RUNESTONE_LEVEL, Codec.INTEGER) != null
+                || item.getFromMetadataOrNull(MetadataKeys.LORE_MODIFIER_RUNESTONE_FEED_TIER, Codec.INTEGER) != null;
+    }
+
+    public static int getCoreAbilityRunestoneLevel(ItemStack item) {
+        Integer level = item == null ? null
+                : item.getFromMetadataOrNull(MetadataKeys.LORE_MODIFIER_RUNESTONE_LEVEL, Codec.INTEGER);
+        return Math.max(0, level == null ? 0 : level);
+    }
+
+    public static int getCoreAbilityRunestoneFeedTier(ItemStack item) {
+        Integer feedTier = item == null ? null
+                : item.getFromMetadataOrNull(MetadataKeys.LORE_MODIFIER_RUNESTONE_FEED_TIER, Codec.INTEGER);
+        return Math.max(0, feedTier == null ? 0 : feedTier);
+    }
+
+    public static boolean isModifierRunestone(ItemStack item) {
+        return item != null && !item.isEmpty() && resolveModifierRunestoneSpiritId(item.getItemId()) != null;
+    }
+
+    public static boolean isModifierRunestoneId(String itemId) {
+        return resolveModifierRunestoneSpiritId(itemId) != null;
+    }
+
+    public static String resolveModifierRunestoneSpiritId(String itemId) {
+        if (itemId == null || itemId.isBlank()) {
+            return null;
+        }
+        for (ModifierRunestoneDefinition runestone : MODIFIER_RUNESTONES) {
+            if ((MODIFIER_RUNESTONE_PREFIX + runestone.abilityId()).equalsIgnoreCase(itemId.trim())) {
+                return runestone.spiritId();
+            }
+        }
+        return null;
+    }
+
+    public static String resolveModifierRunestoneItemId(String spiritId) {
+        if (spiritId == null || spiritId.isBlank()) {
+            return null;
+        }
+        for (ModifierRunestoneDefinition runestone : MODIFIER_RUNESTONES) {
+            if (runestone.spiritId().equalsIgnoreCase(spiritId.trim())) {
+                return MODIFIER_RUNESTONE_PREFIX + runestone.abilityId();
+            }
+        }
+        return null;
+    }
+
+    public static int getModifierRunestoneLevel(ItemStack item) {
+        Integer level = item == null ? null
+                : item.getFromMetadataOrNull(MetadataKeys.LORE_MODIFIER_RUNESTONE_LEVEL, Codec.INTEGER);
+        return Math.max(1, level == null ? config.getMaxLevel() : level);
+    }
+
+    public static int getModifierRunestoneFeedTier(ItemStack item) {
+        Integer feedTier = item == null ? null
+                : item.getFromMetadataOrNull(MetadataKeys.LORE_MODIFIER_RUNESTONE_FEED_TIER, Codec.INTEGER);
+        return Math.max(0, feedTier == null ? 0 : feedTier);
     }
 
     public static List<SocketedRunestone> getSocketedRunestones(ItemStack item) {
@@ -989,10 +1625,50 @@ public final class LoreSocketManager {
                         runeId,
                         i,
                         socket.getRuneDamageFeeds(),
-                        socket.getRuneManaFeeds()));
+                        socket.getRuneManaFeeds(),
+                        socket.getLevel(),
+                        socket.getFeedTier()));
             }
         }
         return runes;
+    }
+
+    public static List<SocketedModifierRunestone> getSocketedModifierRunestones(ItemStack item) {
+        if (!isRuneDeltaActive(item)) {
+            return List.of();
+        }
+        LoreSocketData data = getLoreSocketData(item);
+        if (data == null) {
+            return List.of();
+        }
+        List<SocketedModifierRunestone> runes = new ArrayList<>();
+        for (int i = 0; i < data.getSocketCount(); i++) {
+            LoreSocketData.LoreSocket socket = data.getSocket(i);
+            if (socket == null || !socket.hasRune()) {
+                continue;
+            }
+            String spiritId = resolveModifierRunestoneSpiritId(socket.getRuneItemId());
+            if (spiritId != null) {
+                runes.add(new SocketedModifierRunestone(
+                        socket.getRuneItemId(), spiritId, i,
+                        socket.getLevel() > 0 ? socket.getLevel() : Math.max(1, config.getMaxLevel()),
+                        socket.getFeedTier()));
+            }
+        }
+        return runes;
+    }
+
+    public static boolean hasSocketedModifierRunestone(ItemStack item, String abilityId) {
+        if (item == null || item.isEmpty() || abilityId == null || abilityId.isBlank()) {
+            return false;
+        }
+        String expected = (MODIFIER_RUNESTONE_PREFIX + abilityId).toLowerCase(Locale.ROOT);
+        for (SocketedModifierRunestone runestone : getSocketedModifierRunestones(item)) {
+            if (runestone.itemId() != null && runestone.itemId().toLowerCase(Locale.ROOT).equals(expected)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static List<String> getSocketedRunestoneIds(ItemStack item) {
@@ -1000,7 +1676,7 @@ public final class LoreSocketManager {
     }
 
     private static int maxArrayLength(String[] a, String[] b, String[] c, String[] d, String[] e,
-                                      int[] f, int[] g, int[] h, int[] i, int[] j, int[] k) {
+                                      int[] f, int[] g, int[] h, int[] i, int[] j, int[] k, int[] l) {
         int max = 0;
         if (a != null) max = Math.max(max, a.length);
         if (b != null) max = Math.max(max, b.length);
@@ -1013,6 +1689,7 @@ public final class LoreSocketManager {
         if (i != null) max = Math.max(max, i.length);
         if (j != null) max = Math.max(max, j.length);
         if (k != null) max = Math.max(max, k.length);
+        if (l != null) max = Math.max(max, l.length);
         return max;
     }
 }

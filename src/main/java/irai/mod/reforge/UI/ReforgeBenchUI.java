@@ -1,11 +1,5 @@
 package irai.mod.reforge.UI;
 
-import java.io.InputStream;
-import java.lang.reflect.Method;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
@@ -13,35 +7,43 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import com.hypixel.hytale.codec.Codec;
+import com.hypixel.hytale.codec.KeyedCodec;
+import com.hypixel.hytale.codec.builder.BuilderCodec;
+import com.hypixel.hytale.component.Ref;
+import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.protocol.packets.interface_.CustomPageLifetime;
+import com.hypixel.hytale.protocol.packets.interface_.CustomUIEventBindingType;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.entity.entities.Player;
+import com.hypixel.hytale.server.core.entity.entities.player.pages.InteractiveCustomUIPage;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.inventory.container.ItemContainer;
+import com.hypixel.hytale.server.core.ui.builder.EventData;
+import com.hypixel.hytale.server.core.ui.builder.UICommandBuilder;
+import com.hypixel.hytale.server.core.ui.builder.UIEventBuilder;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
+import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 
 import irai.mod.reforge.Common.EquipmentDamageTooltipMath;
 import irai.mod.reforge.Common.AscensionUtils;
 import irai.mod.reforge.Common.ArmorAffinityResistanceUtils;
 import irai.mod.reforge.Common.CorruptionUtils;
 import irai.mod.reforge.Common.WeaponElementalDamageUtils;
-import irai.mod.reforge.Common.UI.HyUIEditUtils;
-import irai.mod.reforge.Common.UI.HyUIReflectionUtils;
 import irai.mod.reforge.Common.UI.UIInventoryUtils;
 import irai.mod.reforge.Common.UI.UIItemUtils;
-import irai.mod.reforge.Common.UI.UITemplateUtils;
 import irai.mod.reforge.Common.SmithyLegacyUtils;
 import irai.mod.reforge.Common.SmithyLegacyUtils.Bonuses;
 import irai.mod.reforge.Config.RefinementConfig;
 import irai.mod.reforge.Config.SFXConfig;
 import irai.mod.reforge.Interactions.ReforgeEquip;
+import irai.mod.reforge.Common.CharacterPathAddonApi;
+import irai.mod.reforge.Common.CharacterPathAddonApi.Bonus;
 import irai.mod.reforge.Socket.Essence;
 import irai.mod.reforge.Socket.EssenceEffect;
 import irai.mod.reforge.Socket.SocketData;
@@ -49,17 +51,15 @@ import irai.mod.reforge.Socket.SocketManager;
 import irai.mod.reforge.Util.DynamicTooltipUtils;
 import irai.mod.reforge.Util.LangLoader;
 
-/**
- * HyUI Reforge bench page.
- * Uses reflection to keep HyUI optional at runtime.
- */
+/** Native Hytale UI and refinement logic for the equipment refinement bench. */
 public final class ReforgeBenchUI {
     private ReforgeBenchUI() {}
 
-    private static final String HYUI_PAGE_BUILDER  = "au.ellie.hyui.builders.PageBuilder";
-    private static final String HYUI_PLUGIN        = "au.ellie.hyui.HyUIPlugin";
-    private static final String HYUI_EVENT_BINDING = "com.hypixel.hytale.protocol.packets.interface_.CustomUIEventBindingType";
-    private static final String TEMPLATE_PATH      = "Common/UI/Custom/Pages/ReforgeBench.html";
+    private static final String NATIVE_PAGE_UI     = "Pages/RefinementBench.ui";
+    private static final String EQUIPMENT_CARD_UI  = "Pages/RefinementEquipmentCard.ui";
+    private static final String MATERIAL_CARD_UI   = "Pages/RefinementMaterialCard.ui";
+    private static final String SUPPORT_CARD_UI    = "Pages/RefinementSupportCard.ui";
+    private static final String SUPPORT_NONE_CARD_UI = "Pages/RefinementSupportNoneCard.ui";
 
     private static final String DEFAULT_MATERIAL_ID = "Refinement_Glob";
     private static final String ANTI_DEGRADATION_ID = "Anti_Degradation";
@@ -89,9 +89,7 @@ public final class ReforgeBenchUI {
     private static final SFXConfig sfxConfig = new SFXConfig();
     private static RefinementConfig refinementConfig;
     private static volatile List<String> refinementMaterialIds = List.of(DEFAULT_MATERIAL_ID);
-    private static boolean hyuiAvailable = false;
 
-    private static final Map<PlayerRef, Object> openPages = new ConcurrentHashMap<>();
     private static final Map<PlayerRef, SelectionState> pendingSelections = new ConcurrentHashMap<>();
     private static final Map<PlayerRef, Boolean> processingPlayers = new ConcurrentHashMap<>();
     private static final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -274,14 +272,6 @@ public final class ReforgeBenchUI {
         }
     }
 
-    public static void initialize() {
-        hyuiAvailable = HyUIReflectionUtils.detectHyUi(HYUI_PAGE_BUILDER, HYUI_PLUGIN, "ReforgeBenchUI");
-    }
-
-    public static boolean isAvailable() {
-        return hyuiAvailable;
-    }
-
     public static void setRefinementConfig(RefinementConfig config) {
         refinementConfig = config;
         if (config != null) {
@@ -309,12 +299,7 @@ public final class ReforgeBenchUI {
 
     public static void open(Player player) {
         if (player == null) return;
-        if (!hyuiAvailable) {
-            player.getPlayerRef().sendMessage(Message.raw("<color=#FF5555>HyUI not installed - " + LangLoader.getUITranslation(player, "ui.reforge.title") + " disabled."));
-            return;
-        }
         PlayerRef ref = player.getPlayerRef();
-        closePageIfOpen(ref);
         pendingSelections.remove(ref);
         processingPlayers.remove(ref);
         player.getWorld().execute(() -> openWithSync(player));
@@ -369,248 +354,18 @@ public final class ReforgeBenchUI {
     private static void openPage(Player player, Snapshot snapshot, SelectionState state) {
         PlayerRef playerRef = player.getPlayerRef();
         try {
-            Class<?> pageBuilderClass = Class.forName(HYUI_PAGE_BUILDER);
-            Class<?> eventBindingClass = Class.forName(HYUI_EVENT_BINDING);
-
-            Method pageForPlayer = pageBuilderClass.getMethod("pageForPlayer", PlayerRef.class);
-            Method fromHtml = pageBuilderClass.getMethod("fromHtml", String.class);
-            Method addListener = pageBuilderClass.getMethod("addEventListener", String.class, eventBindingClass, java.util.function.BiConsumer.class);
-            Method withLifetime = pageBuilderClass.getMethod("withLifetime", CustomPageLifetime.class);
-            Method openMethod = pageBuilderClass.getMethod("open", Class.forName("com.hypixel.hytale.component.Store"));
-
-            Object activating = eventBindingClass.getField("Activating").get(null);
-
-            String html = buildHtml(player, snapshot, state);
-            Object pageBuilder = pageForPlayer.invoke(null, playerRef);
-            pageBuilder = fromHtml.invoke(pageBuilder, html);
-
-            final Player finalPlayer = player;
-            final Snapshot finalSnapshot = snapshot;
-
-            for (int i = 0; i < finalSnapshot.equipments.size(); i++) {
-                final int index = i;
-                addListener.invoke(pageBuilder, equipmentCardButtonId(index), activating,
-                        (java.util.function.BiConsumer<Object, Object>) (eventObj, ctxObj) -> {
-                            SelectionState current = pendingSelections.get(finalPlayer.getPlayerRef());
-                            pendingSelections.put(finalPlayer.getPlayerRef(), new SelectionState(
-                                    String.valueOf(index),
-                                    current != null ? current.materialKey : null,
-                                    current != null ? current.supportKey : "",
-                                    null,
-                                    0,
-                                    false));
-                            finalPlayer.getWorld().execute(() -> openWithSync(finalPlayer));
-                        });
-            }
-
-            List<RefinementConfig.MaterialTier> materialTiers = materialTierCards();
-            for (int i = 0; i < materialTiers.size(); i++) {
-                final String materialId = materialTiers.get(i).itemId;
-                addListener.invoke(pageBuilder, materialCardButtonId(i), activating,
-                        (java.util.function.BiConsumer<Object, Object>) (eventObj, ctxObj) -> {
-                            SelectionState current = pendingSelections.get(finalPlayer.getPlayerRef());
-                            pendingSelections.put(finalPlayer.getPlayerRef(), new SelectionState(
-                                    current != null ? current.equipmentKey : null,
-                                    materialId,
-                                    current != null ? current.supportKey : "",
-                                    null,
-                                    0,
-                                    false));
-                            finalPlayer.getWorld().execute(() -> openWithSync(finalPlayer));
-                        });
-            }
-
-            addListener.invoke(pageBuilder, supportNoneButtonId(), activating,
-                    (java.util.function.BiConsumer<Object, Object>) (eventObj, ctxObj) -> {
-                        SelectionState current = pendingSelections.get(finalPlayer.getPlayerRef());
-                        pendingSelections.put(finalPlayer.getPlayerRef(), new SelectionState(
-                                current != null ? current.equipmentKey : null,
-                                current != null ? current.materialKey : null,
-                                "",
-                                null,
-                                0,
-                                false));
-                        finalPlayer.getWorld().execute(() -> openWithSync(finalPlayer));
-                    });
-
-            List<Entry> supportCards = combinedSupports(finalSnapshot.supports);
-            for (int i = 0; i < supportCards.size(); i++) {
-                final String supportId = supportCards.get(i).itemId;
-                addListener.invoke(pageBuilder, supportCardButtonId(i), activating,
-                        (java.util.function.BiConsumer<Object, Object>) (eventObj, ctxObj) -> {
-                            SelectionState current = pendingSelections.get(finalPlayer.getPlayerRef());
-                            pendingSelections.put(finalPlayer.getPlayerRef(), new SelectionState(
-                                    current != null ? current.equipmentKey : null,
-                                    current != null ? current.materialKey : null,
-                                    toggleSupportKey(current != null ? current.supportKey : "", supportId),
-                                    null,
-                                    0,
-                                    false));
-                            finalPlayer.getWorld().execute(() -> openWithSync(finalPlayer));
-                        });
-            }
-
-            addListener.invoke(pageBuilder, "processButton", activating,
-                    (java.util.function.BiConsumer<Object, Object>) (eventObj, ctxObj) -> {
-                        PlayerRef ref = finalPlayer.getPlayerRef();
-                        if (Boolean.TRUE.equals(processingPlayers.get(ref))) return;
-
-                        SelectionState current = pendingSelections.get(ref);
-                        String eqVal = current != null ? current.equipmentKey : null;
-                        String matVal = current != null ? current.materialKey : null;
-                        String supVal = sanitizeSupportKey(finalSnapshot.supports, current != null ? current.supportKey : "");
-                        Entry equipment = resolveSelection(finalSnapshot.equipments, eqVal);
-                        Entry material = resolveMaterialKey(finalSnapshot.materials, matVal);
-                        List<Entry> supports = resolveSupportKeys(finalSnapshot.supports, supVal);
-
-                        processingPlayers.put(ref, true);
-                        pendingSelections.put(ref, new SelectionState(eqVal, matVal, supVal,
-                                LangLoader.getUITranslation(finalPlayer, "ui.reforge.status_processing"), 0, true));
-                        sfxConfig.playReforgeStart(finalPlayer);
-                        HyUIEditUtils.editText(ctxObj, "statusLabel", LangLoader.getUITranslation(finalPlayer, "ui.reforge.status_processing"));
-                        HyUIEditUtils.editProgress(ctxObj, "refineProgress", 0);
-                        HyUIEditUtils.editDisabled(ctxObj, "processButton", true);
-
-                        for (int elapsed = PROGRESS_TICK_MS; elapsed < PROCESS_DURATION_MS; elapsed += PROGRESS_TICK_MS) {
-                            final int delay = elapsed;
-                            final int timedProgress = Math.min(99, (int) Math.round(((delay + PROGRESS_TICK_MS) * 100.0) / PROCESS_DURATION_MS));
-                            scheduler.schedule(() -> finalPlayer.getWorld().execute(() -> {
-                                if (!Boolean.TRUE.equals(processingPlayers.get(ref))) return;
-                                pendingSelections.put(ref, new SelectionState(eqVal, matVal, supVal,
-                                        LangLoader.getUITranslation(finalPlayer, "ui.reforge.status_processing"),
-                                        timedProgress, true));
-                                HyUIEditUtils.editProgress(ctxObj, "refineProgress", timedProgress);
-                            }), delay, TimeUnit.MILLISECONDS);
-                        }
-
-                        scheduler.schedule(() -> finalPlayer.getWorld().execute(() -> {
-                            try {
-                                ProcessResult result = processSelection(finalPlayer, equipment, material, supports);
-                                pendingSelections.put(ref, new SelectionState(eqVal, matVal, supVal, result.status, result.progress, false));
-                            } finally {
-                                processingPlayers.remove(ref);
-                                openWithSync(finalPlayer);
-                            }
-                        }), PROCESS_DURATION_MS, TimeUnit.MILLISECONDS);
-                    });
-
-            pageBuilder = withLifetime.invoke(pageBuilder, CustomPageLifetime.CanDismiss);
-            Object store = getStore(playerRef);
-            Object page = openMethod.invoke(pageBuilder, store);
-            openPages.put(playerRef, page);
+            Ref<EntityStore> entityRef = playerRef.getReference();
+            Store<EntityStore> store = entityRef == null ? null : entityRef.getStore();
+            if (entityRef == null || !entityRef.isValid() || store == null) return;
+            ReforgeNativePage page = new ReforgeNativePage(playerRef, snapshot, state);
+            player.getPageManager().openCustomPage(entityRef, store, page);
         } catch (Exception e) {
-            System.err.println("[SocketReforge] ReforgeBenchUI open error: " + e.getMessage());
+            System.err.println("[SocketReforge] Native refinement bench open error: " + e.getMessage());
             e.printStackTrace();
         }
     }
 
-    private static String buildHtml(Player player, Snapshot snapshot, SelectionState state) {
-        String eqKey = state != null ? state.equipmentKey : null;
-        String matKey = state != null ? state.materialKey : null;
-        String supKey = sanitizeSupportKey(snapshot.supports, state != null ? state.supportKey : null);
-        String status = state != null && state.statusText != null ? state.statusText : LangLoader.getUITranslation(player, "ui.reforge.status_idle");
-        int progress = state != null ? Math.max(0, Math.min(100, state.progressValue)) : 0;
-        boolean processing = state != null && state.processing;
-        if (!processing) {
-            progress = 0;
-        }
 
-        Entry selectedEquipment = resolveSelection(snapshot.equipments, eqKey);
-        Entry selectedMaterial = resolveMaterialKey(snapshot.materials, matKey);
-        List<Entry> selectedSupports = resolveSupportKeys(snapshot.supports, supKey);
-
-        MaterialRequirement requiredMaterial = getMaterialRequirement(player, selectedEquipment);
-        if (selectedMaterial == null && requiredMaterial != null) {
-            selectedMaterial = findFirstByItemId(snapshot.materials, requiredMaterial.itemId);
-            matKey = requiredMaterial.itemId;
-        }
-        MaterialRequirement materialRequirement = getMaterialRequirement(player, selectedEquipment, selectedMaterial);
-        int selectedMaterialCount = materialRequirement != null
-                ? countMaterials(snapshot.materials, materialRequirement.itemId)
-                : 0;
-        Entry materialEntry = materialRequirement != null
-                ? findFirstByItemId(snapshot.materials, materialRequirement.itemId)
-                : null;
-        String materialName = materialRequirement != null
-                ? resolveMaterialName(player, materialRequirement.itemId, materialEntry)
-                : LangLoader.getUITranslation(player, "ui.reforge.material");
-        int materialCost = materialRequirement != null ? materialRequirement.cost : DEFAULT_MATERIAL_COST;
-
-        Preview preview = buildPreview(player, selectedEquipment, selectedMaterial, selectedSupports);
-        if (!processing) {
-            if (selectedEquipment == null) {
-                status = LangLoader.getUITranslation(player, "ui.reforge.status_no_equipment");
-            } else if (preview.currentLevel >= getMaxUpgradeLevel()) {
-                status = LangLoader.getUITranslation(player, "ui.reforge.status_max_level");
-            } else if (selectedMaterialCount < materialCost) {
-                status = LangLoader.getUITranslation(player, "ui.reforge.status_need_material", materialCost, materialName);
-            } else if (LangLoader.getUITranslation(player, "ui.reforge.status_idle").equals(status)) {
-                status = LangLoader.getUITranslation(player, "ui.reforge.status_ready");
-            }
-        }
-
-        String html = loadTemplate();
-        
-        // UI translations
-        html = html.replace("{{title}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.title")));
-        html = html.replace("{{equipmentPanelTitle}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.equipment")));
-        html = html.replace("{{equipmentPanelHint}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.equipment")));
-        html = html.replace("{{supportPanelTitle}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.support")));
-        html = html.replace("{{chancePanelTitle}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.expected_outcome")));
-        html = html.replace("{{equipmentLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.equipment")));
-        html = html.replace("{{materialLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.material")));
-        html = html.replace("{{supportLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.support")));
-        html = html.replace("{{metadataLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.metadata_name")));
-        html = html.replace("{{currentDamageLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.current_damage")));
-        html = html.replace("{{metadataNameLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.metadata_name")));
-        html = html.replace("{{metadataLevelLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.metadata_level")));
-        html = html.replace("{{metadataCurrentStatLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.metadata_current_stat")));
-        html = html.replace("{{metadataBaseStatLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.metadata_base_stat")));
-        html = html.replace("{{expectedOutcomeLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.expected_outcome")));
-        html = html.replace("{{expectedDamageLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.expected_damage")));
-        html = html.replace("{{refineProgressLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.refine_progress")));
-        html = html.replace("{{consumesMaterialText}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.consumes_material", materialCost, materialName)));
-        html = html.replace("{{ironHammerInfoText}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.iron_hammer_info")));
-        html = html.replace("{{thoriumHammerInfoText}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.thorium_hammer_info")));
-        html = html.replace("{{refineButtonText}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.button_refine")));
-        
-        // Dynamic content
-        html = html.replace("{{equipmentCards}}", buildEquipmentCards(player, snapshot.equipments, eqKey));
-        html = html.replace("{{materialCards}}", buildMaterialCards(player, snapshot.materials, matKey));
-        html = html.replace("{{supportCards}}", buildSupportCards(player, snapshot.supports, supKey));
-        html = html.replace("{{selectedEquipmentIcon}}", buildSelectedEquipmentIcon(selectedEquipment));
-        html = html.replace("{{supportDurabilityText}}", escapeHtml(buildSupportDurabilityText(player, selectedBreakSupport(selectedSupports))));
-        html = html.replace("{{materialCountText}}", LangLoader.getUITranslation(player, "ui.reforge.material_count", materialName, selectedMaterialCount));
-        html = html.replace("{{currentStatsText}}", escapeHtml(preview.currentStats));
-        html = html.replace("{{expectedStatsText}}", escapeHtml(preview.expectedStats));
-        html = html.replace("{{chanceBreakLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.chance_break")));
-        html = html.replace("{{chanceDegradeLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.chance_degrade")));
-        html = html.replace("{{chanceSameLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.chance_same")));
-        html = html.replace("{{chanceUpgradeLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.chance_upgrade")));
-        html = html.replace("{{chanceJackpotLabel}}", escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.chance_jackpot")));
-        html = html.replace("{{chanceBreakText}}", escapeHtml(preview.chanceBreak));
-        html = html.replace("{{chanceDegradeText}}", escapeHtml(preview.chanceDegrade));
-        html = html.replace("{{chanceSameText}}", escapeHtml(preview.chanceSame));
-        html = html.replace("{{chanceUpgradeText}}", escapeHtml(preview.chanceUpgrade));
-        html = html.replace("{{chanceJackpotText}}", escapeHtml(preview.chanceJackpot));
-        html = html.replace("{{chanceNoteText}}", escapeHtml(preview.chanceNote));
-        html = html.replace("{{expectedDamageText}}", escapeHtml(preview.expectedDamage));
-        html = html.replace("{{expectedDamageLine1Text}}", escapeHtml(preview.expectedDamageLine1));
-        html = html.replace("{{expectedDamageLine2Text}}", escapeHtml(preview.expectedDamageLine2));
-        html = html.replace("{{expectedDamageLine3Text}}", escapeHtml(preview.expectedDamageLine3));
-        html = html.replace("{{currentDamageRows}}", buildCurrentDamageRowsHtml(player, selectedEquipment));
-        html = html.replace("{{expectedDamageRows}}", buildExpectedDamageRowsHtml(player, selectedEquipment));
-        html = html.replace("{{metadataNameText}}", escapeHtml(buildMetadataName(selectedEquipment)));
-        html = html.replace("{{metadataLevelText}}", escapeHtml(buildMetadataLevel(selectedEquipment)));
-        html = html.replace("{{metadataCurrentStatText}}", escapeHtml(buildMetadataCurrentStat(player, selectedEquipment)));
-        html = html.replace("{{metadataBaseStatText}}", escapeHtml(buildMetadataBaseStat(player, selectedEquipment)));
-        html = html.replace("{{metadataText}}", escapeHtml(buildMetadata(player, selectedEquipment)));
-        html = html.replace("{{progressValue}}", String.valueOf(progress));
-        html = html.replace("{{statusText}}", escapeHtml(status));
-        html = html.replace("{{processDisabledAttr}}", shouldDisable(processing, selectedEquipment, selectedMaterialCount, materialCost) ? "disabled=\"true\"" : "");
-        pendingSelections.put(player.getPlayerRef(), new SelectionState(eqKey, matKey, supKey == null ? "" : supKey, status, progress, processing));
-        return html;
-    }
 
     private static boolean shouldDisable(boolean processing, Entry selectedEquipment, int materialCount, int materialCost) {
         if (processing) return true;
@@ -620,154 +375,19 @@ public final class ReforgeBenchUI {
         return materialCount < materialCost;
     }
 
-    private static String buildOptions(List<Entry> entries, String emptyLabel, String selectedKey) {
-        if (entries.isEmpty()) {
-            return "<option value=\"\" selected=\"true\">" + escapeHtml(emptyLabel) + "</option>";
-        }
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < entries.size(); i++) {
-            Entry entry = entries.get(i);
-            String key = String.valueOf(i);
-            sb.append("<option value=\"").append(key).append("\"");
-            if (key.equals(selectedKey)) sb.append(" selected=\"true\"");
-            sb.append(">").append(escapeHtml(entry.displayName)).append(" x").append(entry.quantity).append("</option>");
-        }
-        return sb.toString();
-    }
 
-    private static String buildSupportOptions(Player player, List<Entry> entries, String selectedKey) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("<option value=\"\"");
-        if (selectedKey == null || selectedKey.isEmpty()) {
-            sb.append(" selected=\"true\"");
-        }
-        sb.append(">").append(escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.support_none"))).append("</option>");
-        for (int i = 0; i < entries.size(); i++) {
-            Entry entry = entries.get(i);
-            String key = String.valueOf(i);
-            sb.append("<option value=\"").append(key).append("\"");
-            if (key.equals(selectedKey)) sb.append(" selected=\"true\"");
-            sb.append(">").append(escapeHtml(entry.displayName)).append(" ").append(escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.support_guard"))).append(" x").append(entry.quantity).append("</option>");
-        }
-        return sb.toString();
-    }
 
-    private static String buildEquipmentCards(Player player, List<Entry> entries, String selectedKey) {
-        if (entries == null || entries.isEmpty()) {
-            return "<p style=\"text-align:center;\">" + escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.no_equipment")) + "</p>";
-        }
-        StringBuilder armor = new StringBuilder();
-        StringBuilder weapons = new StringBuilder();
-        for (int i = 0; i < entries.size(); i++) {
-            Entry entry = entries.get(i);
-            if (entry == null || entry.item == null || entry.item.isEmpty()) continue;
-            String html = buildEquipmentCard(entry, i, String.valueOf(i).equals(selectedKey));
-            if (ReforgeEquip.isArmor(entry.item) && !ReforgeEquip.isWeapon(entry.item)) {
-                armor.append(html);
-            } else {
-                weapons.append(html);
-            }
-        }
-        StringBuilder sb = new StringBuilder();
-        if (armor.length() > 0) {
-            sb.append("<p style=\"font-weight:bold;\">Armor</p>").append(armor);
-        }
-        if (weapons.length() > 0) {
-            sb.append("<p style=\"font-weight:bold;\">Weapon</p>").append(weapons);
-        }
-        return sb.toString();
-    }
 
-    private static String buildEquipmentCard(Entry entry, int index, boolean selected) {
-        int level = ReforgeEquip.getLevelFromItem(entry.item);
-        String tierColor = tierColorForLevel(level);
-        return "<button id=\"" + equipmentCardButtonId(index) + "\" class=\"raw-button\" style=\"anchor-width:360; anchor-height:82; padding:0; border:0; background-color:#00000000;\">"
-                + "<div style=\"anchor-width:360; anchor-height:82; layout-mode:full; background-color:" + (selected ? "#2B3F6D" : "#151526") + ";\">"
-                + "<div style=\"anchor-width:344; anchor-height:66; layout-mode:left; padding:8;\">"
-                + "<div style=\"anchor-width:66; anchor-height:66; padding:3; background-color:" + tierColor + ";\">"
-                + "<div style=\"anchor-width:60; anchor-height:60; background-image:url('slot_bg.png'); background-size:100% 100%; background-repeat:no-repeat; padding:3;\">"
-                + "<span class=\"item-icon\" data-hyui-item-id=\"" + escapeHtml(entry.itemId) + "\" style=\"anchor-width:54; anchor-height:54;\"></span>"
-                + "</div>"
-                + "</div>"
-                + "<div style=\"anchor-width:14;\"></div>"
-                + "<div style=\"anchor-width:256; anchor-height:60; layout-mode:top; spacing:3;\">"
-                + "<div style=\"anchor-width:256; layout-mode:left;\">"
-                + "<p style=\"anchor-width:184; font-weight:bold; white-space:nowrap;\">" + escapeHtml(entry.displayName) + "</p>"
-                + "<p style=\"anchor-width:62; text-align:right; font-size:11; color:#FFD24D; visibility:" + (selected ? "shown" : "hidden") + ";\">SELECTED</p>"
-                + "</div>"
-                + "<p style=\"font-size:12;\">+" + level + " | " + tierLabelForLevel(level) + "</p>"
-                + "</div></div></div></button>";
-    }
 
-    private static String buildMaterialCards(Player player, List<Entry> entries, String selectedMaterialId) {
-        StringBuilder sb = new StringBuilder();
-        List<RefinementConfig.MaterialTier> tiers = materialTierCards();
-        for (int i = 0; i < tiers.size(); i++) {
-            RefinementConfig.MaterialTier tier = tiers.get(i);
-            String itemId = tier.itemId == null || tier.itemId.isBlank() ? DEFAULT_MATERIAL_ID : tier.itemId;
-            int count = countMaterials(entries, itemId);
-            boolean selected = itemId.equalsIgnoreCase(selectedMaterialId);
-            String name = resolveMaterialName(player, itemId, findFirstByItemId(entries, itemId));
-            sb.append("<button id=\"").append(materialCardButtonId(i)).append("\" class=\"raw-button\" style=\"anchor-width:92; anchor-height:92; padding:0; border:0; background-color:#00000000;\">")
-                    .append("<div style=\"anchor-width:92; anchor-height:92; padding:4; background-color:")
-                    .append(selected ? "#FFD24D" : tierColorForIndex(i))
-                    .append(";\">")
-                    .append("<div style=\"anchor-width:84; anchor-height:84; layout-mode:full; background-color:#151526; padding:4;\">")
-                    .append("<span class=\"item-icon\" data-hyui-item-id=\"").append(escapeHtml(itemId)).append("\" style=\"anchor-width:58; anchor-height:58;\"></span>")
-                    .append("<div style=\"layout-mode:top;\"><div style=\"flex-weight:1;\"></div><div style=\"layout-mode:left;\"><div style=\"flex-weight:1;\"></div>")
-                    .append("<p style=\"anchor-width:34; anchor-height:18; text-align:center; background-color:#000000AA; font-size:12;\">x").append(count).append("</p>")
-                    .append("</div></div></div></div></button>");
-        }
-        return sb.toString();
-    }
 
-    private static String buildSupportCards(Player player, List<Entry> entries, String selectedSupportId) {
-        StringBuilder sb = new StringBuilder();
-        Set<String> selectedSupportIds = supportSelectionSet(selectedSupportId);
-        boolean noneSelected = selectedSupportIds.isEmpty();
-        sb.append("<button id=\"").append(supportNoneButtonId()).append("\" class=\"raw-button\" style=\"anchor-width:360; anchor-height:86; padding:0; border:0; background-color:#00000000;\">")
-                .append("<div style=\"anchor-width:344; anchor-height:70; layout-mode:left; background-color:")
-                .append(noneSelected ? "#2B3F6D" : "#151526")
-                .append(";\">")
-                .append("<div style=\"anchor-width:10;\"></div>")
-                .append("<div style=\"anchor-width:56; anchor-height:56; background-image:url('slot_bg.png'); background-size:100% 100%;\"></div>")
-                .append("<div style=\"anchor-width:16;\"></div><div style=\"anchor-width:250; layout-mode:top;\">")
-                .append("<p style=\"font-weight:bold;\">").append(escapeHtml(LangLoader.getUITranslation(player, "ui.reforge.support_none"))).append("</p>")
-                .append("<p style=\"font-size:11;\">No support material.</p>")
-                .append("</div></div></button>");
 
-        List<Entry> supports = combinedSupports(entries);
-        for (int i = 0; i < supports.size(); i++) {
-            Entry entry = supports.get(i);
-            boolean selected = selectedSupportIds.contains(normalizeSupportId(entry.itemId));
-            sb.append("<button id=\"").append(supportCardButtonId(i)).append("\" class=\"raw-button\" style=\"anchor-width:360; anchor-height:98; padding:0; border:0; background-color:#00000000;\">")
-                    .append("<div style=\"anchor-width:344; anchor-height:82; layout-mode:left; background-color:")
-                    .append(selected ? "#2B3F6D" : "#151526")
-                    .append(";\">")
-                    .append("<div style=\"anchor-width:10;\"></div>")
-                    .append("<div style=\"anchor-width:60; anchor-height:60; padding:2; background-color:#5A451E;\">")
-                    .append("<span class=\"item-icon\" data-hyui-item-id=\"").append(escapeHtml(entry.itemId)).append("\" style=\"anchor-width:56; anchor-height:56;\"></span>")
-                    .append("</div><div style=\"anchor-width:16;\"></div><div style=\"anchor-width:246; layout-mode:top; spacing:2;\">")
-                    .append("<p style=\"font-weight:bold; white-space:nowrap;\">").append(escapeHtml(entry.displayName)).append("</p>")
-                    .append("<p style=\"font-size:11;\">").append(escapeHtml(supportDescription(player, entry))).append("</p>")
-                    .append("<p style=\"font-size:12;\">Held: ").append(entry.quantity).append("</p>")
-                    .append("</div></div></button>");
-        }
-        return sb.toString();
-    }
 
-    private static String buildSelectedEquipmentIcon(Entry selectedEquipment) {
-        if (selectedEquipment == null || selectedEquipment.item == null || selectedEquipment.item.isEmpty()) {
-            return "<div style=\"anchor-width:86; anchor-height:86; padding:3; background-color:#2b2b3a;\">"
-                    + "<div style=\"anchor-width:80; anchor-height:80; background-image:url('slot_bg.png'); background-size:100% 100%;\"></div>"
-                    + "</div>";
-        }
-        int level = ReforgeEquip.getLevelFromItem(selectedEquipment.item);
-        return "<div style=\"anchor-width:92; anchor-height:92; padding:4; background-color:" + tierColorForLevel(level) + ";\">"
-                + "<div style=\"anchor-width:84; anchor-height:84; background-color:#151526; padding:2;\">"
-                + "<span class=\"item-icon\" data-hyui-item-id=\"" + escapeHtml(selectedEquipment.itemId) + "\" style=\"anchor-width:80; anchor-height:80;\"></span>"
-                + "</div></div>";
-    }
+
+
+
+
+
+
 
     private static List<RefinementConfig.MaterialTier> materialTierCards() {
         List<RefinementConfig.MaterialTier> tiers = refinementConfig != null ? refinementConfig.getMaterialTiers() : List.of();
@@ -910,21 +530,13 @@ public final class ReforgeBenchUI {
         return itemId == null ? "" : itemId.trim().toLowerCase(Locale.ROOT);
     }
 
-    private static String equipmentCardButtonId(int index) {
-        return "reforgeEquipmentCard_" + index;
-    }
 
-    private static String materialCardButtonId(int index) {
-        return "reforgeMaterialCard_" + index;
-    }
 
-    private static String supportCardButtonId(int index) {
-        return "reforgeSupportCard_" + index;
-    }
 
-    private static String supportNoneButtonId() {
-        return "reforgeSupportNoneCard";
-    }
+
+
+
+
 
     private static String tierLabelForLevel(int level) {
         return "T" + Math.max(1, Math.min(3, tierIndexForLevel(level) + 1));
@@ -941,17 +553,9 @@ public final class ReforgeBenchUI {
         return 2;
     }
 
-    private static String tierColorForLevel(int level) {
-        return tierColorForIndex(tierIndexForLevel(level));
-    }
 
-    private static String tierColorForIndex(int index) {
-        return switch (Math.max(0, Math.min(2, index))) {
-            case 0 -> "#5A451E";
-            case 1 -> "#55FFFF";
-            default -> "#AA55FF";
-        };
-    }
+
+
 
     private static String supportDescription(Player player, Entry support) {
         RefinementConfig.SupportMaterial supportMaterial = supportMaterial(support);
@@ -988,7 +592,7 @@ public final class ReforgeBenchUI {
         Entry antiDegradationEntry = selectedAntiDegradationSupport(supports);
         RefinementConfig.SupportMaterial antiDegradationSupport = supportMaterial(antiDegradationEntry);
         double antiDegradationChance = antiDegradationSupport == null ? 0.0d : antiDegradationSupport.antiDegradeChance;
-        SupportOutcomeEffects supportEffects = supportOutcomeEffects(supports);
+        SupportOutcomeEffects supportEffects = supportOutcomeEffects(supports, player);
         Bonuses smithyBonuses = SmithyLegacyUtils.equippedBonuses(player);
         int maxLevel = getMaxUpgradeLevel();
         int level = Math.max(0, Math.min(maxLevel, ReforgeEquip.getLevelFromItem(item)));
@@ -1034,13 +638,16 @@ public final class ReforgeBenchUI {
                     level);
         }
 
-        double rawBreakChance = effectiveBreakChance(level, isArmor, materialId, breakSupport, smithyBonuses);
+        double rawBreakChance = effectiveBreakChance(level, isArmor, materialId, breakSupport, smithyBonuses)
+                * (1.0d - supportEffects.breakProtectionFraction)
+                * (1.0d - Math.min(0.75d, Math.max(0.0d,
+                        CharacterPathAddonApi.bonus(player, Bonus.REFINING_BREAK_PROTECTION))));
         double blockedBreakChance = breakBlockSupport == null
                 ? 0.0d
                 : rawBreakChance * (1.0d - breakBlockSupport.breakMultiplier);
         double breakChance = Math.max(0.0d, rawBreakChance - blockedBreakChance);
         double softcoreBreakProtectionChance = ReforgeEquip.getSoftcoreBreakProtectionChance(materialId);
-        OutcomeWeights w = outcomeWeights(level, materialId, smithyBonuses, supportEffects);
+        OutcomeWeights w = outcomeWeights(player, level, materialId, smithyBonuses, supportEffects);
         double survive = Math.max(0.0, 1.0 - rawBreakChance);
         double forcedJackpotChance = canJackpot(level) ? supportEffects.jackpotGuaranteeChance : 0.0d;
         double forcedUpgradeChance = supportEffects.upgradeGuaranteeChance;
@@ -1144,7 +751,7 @@ public final class ReforgeBenchUI {
         Entry antiDegradationEntry = selectedAntiDegradationSupport(supports);
         RefinementConfig.SupportMaterial antiDegradationSupport = supportMaterial(antiDegradationEntry);
         double antiDegradationChance = antiDegradationSupport == null ? 0.0d : antiDegradationSupport.antiDegradeChance;
-        SupportOutcomeEffects supportEffects = supportOutcomeEffects(supports);
+        SupportOutcomeEffects supportEffects = supportOutcomeEffects(supports, player);
         Bonuses smithyBonuses = SmithyLegacyUtils.equippedBonuses(player);
         HammerUseResult hammerUse = new HammerUseResult(true, false);
         if (breakSupport != null && breakSupport.usesDurability()) {
@@ -1162,8 +769,10 @@ public final class ReforgeBenchUI {
         if (consumeOnUseResult != null) {
             return consumeOnUseResult;
         }
-
-        double breakChance = effectiveBreakChance(level, isArmor, materialId, breakSupport, smithyBonuses);
+        double breakChance = effectiveBreakChance(level, isArmor, materialId, breakSupport, smithyBonuses)
+                * (1.0d - supportEffects.breakProtectionFraction)
+                * (1.0d - Math.min(0.75d, Math.max(0.0d,
+                        CharacterPathAddonApi.bonus(player, Bonus.REFINING_BREAK_PROTECTION))));
         String breakChanceSuffix = " " + t(player, "ui.reforge.break_roll_info", formatPercent(breakChance));
         String hammerSuffix = "";
         if (breakSupport != null) {
@@ -1189,6 +798,7 @@ public final class ReforgeBenchUI {
                     return blockConsumeResult;
                 }
                 sfxConfig.playNoChange(player);
+                CharacterPathAddonApi.awardBenchXp(player, 20, "refining", true);
                 return new ProcessResult(t(player, "ui.reforge.result_same", level,
                         hammerSuffix + " " + breakBlockSupportEntry.displayName + ": "
                                 + t(player, "ui.reforge.anti_degradation_blocked")
@@ -1199,6 +809,7 @@ public final class ReforgeBenchUI {
                 writeStack(player, equipment, softened);
                 DynamicTooltipUtils.refreshPlayerTooltips(player.getPlayerRef());
                 sfxConfig.playFail(player);
+                CharacterPathAddonApi.awardBenchXp(player, 20, "refining", true);
                 String statLabel = isArmor ? t(player, "ui.reforge.stat_defense") : t(player, "ui.reforge.stat_damage");
                 return new ProcessResult(
                         t(player,
@@ -1211,10 +822,11 @@ public final class ReforgeBenchUI {
             }
             removeEquipment(player, equipment);
             sfxConfig.playShatter(player);
+            CharacterPathAddonApi.awardBenchXp(player, 20, "refining", true);
             return new ProcessResult(t(player, "ui.reforge.result_shattered", resultSuffix), 0);
         }
 
-        ReforgeOutcome outcome = rollOutcome(level, materialId, smithyBonuses, supportEffects);
+        ReforgeOutcome outcome = rollOutcome(player, level, materialId, smithyBonuses, supportEffects);
         String antiDegradationSuffix = "";
         if (antiDegradationChance > 0.0d
                 && (outcome.type == OutcomeType.DEGRADE || outcome.type == OutcomeType.DEGRADE_B)
@@ -1237,23 +849,28 @@ public final class ReforgeBenchUI {
         switch (outcome.type) {
             case DEGRADE, DEGRADE_B -> {
                 sfxConfig.playFail(player);
+                CharacterPathAddonApi.awardBenchXp(player, 20, "refining", true);
                 return new ProcessResult(t(player, "ui.reforge.result_degraded", level, newLevel, resultSuffix), 100);
             }
             case SAME -> {
                 sfxConfig.playNoChange(player);
+                CharacterPathAddonApi.awardBenchXp(player, 20, "refining", true);
                 return new ProcessResult(t(player, "ui.reforge.result_same", level,
                         hammerSuffix + antiDegradationSuffix + smithySuffix + breakChanceSuffix), 100);
             }
             case UPGRADE -> {
                 sfxConfig.playSuccess(player);
+                CharacterPathAddonApi.awardBenchXp(player, 20, "refining");
                 return new ProcessResult(t(player, "ui.reforge.result_success", level, newLevel, resultSuffix), 100);
             }
             case JACKPOT -> {
                 sfxConfig.playJackpot(player);
+                CharacterPathAddonApi.awardBenchXp(player, 20, "refining");
                 return new ProcessResult(t(player, "ui.reforge.result_jackpot", level, newLevel, resultSuffix), 100);
             }
             case JACKPOT_B -> {
                 sfxConfig.playJackpot(player);
+                CharacterPathAddonApi.awardBenchXp(player, 20, "refining");
                 return new ProcessResult(t(player, "ui.reforge.result_jackpot", level, newLevel, resultSuffix), 100);
             }
             default -> {
@@ -1275,16 +892,22 @@ public final class ReforgeBenchUI {
         DynamicTooltipUtils.refreshPlayerTooltips(player.getPlayerRef());
     }
 
-    private static ReforgeOutcome rollOutcome(int level, String materialId) {
-        return rollOutcome(level, materialId, null);
+    private static ReforgeOutcome rollOutcome(Player player, int level, String materialId) {
+        return rollOutcome(player, level, materialId, null, SupportOutcomeEffects.NONE);
     }
 
     private static ReforgeOutcome rollOutcome(int level, String materialId, Bonuses smithyBonuses) {
-        return rollOutcome(level, materialId, smithyBonuses, SupportOutcomeEffects.NONE);
+        return rollOutcome(null, level, materialId, smithyBonuses, SupportOutcomeEffects.NONE);
     }
 
-    private static ReforgeOutcome rollOutcome(int level, String materialId, Bonuses smithyBonuses, SupportOutcomeEffects supportEffects) {
+    private static ReforgeOutcome rollOutcome(Player player, int level, String materialId,
+                                              Bonuses smithyBonuses, SupportOutcomeEffects supportEffects) {
         SupportOutcomeEffects effects = supportEffects == null ? SupportOutcomeEffects.NONE : supportEffects;
+        double upgradeGuarantee = Math.min(0.25d,
+                Math.max(0.0d, CharacterPathAddonApi.bonus(player, Bonus.REFINING_CHANCE)));
+        if (upgradeGuarantee > 0.0d && Math.random() < upgradeGuarantee) {
+            return new ReforgeOutcome(1, OutcomeType.UPGRADE);
+        }
         if (canJackpot(level) && Math.random() < effects.jackpotGuaranteeChance) {
             boolean jackpotB = level + 3 <= getMaxUpgradeLevel();
             return new ReforgeOutcome(jackpotB ? 3 : 2, jackpotB ? OutcomeType.JACKPOT_B : OutcomeType.JACKPOT);
@@ -1292,7 +915,7 @@ public final class ReforgeBenchUI {
         if (Math.random() < effects.upgradeGuaranteeChance) {
             return new ReforgeOutcome(1, OutcomeType.UPGRADE);
         }
-        OutcomeWeights w = outcomeWeights(level, materialId, smithyBonuses, effects);
+        OutcomeWeights w = outcomeWeights(player, level, materialId, smithyBonuses, effects);
         if (w.total <= 0.0) return new ReforgeOutcome(0, OutcomeType.SAME);
 
         double random = Math.random() * w.total;
@@ -1309,21 +932,30 @@ public final class ReforgeBenchUI {
     }
 
     private static OutcomeWeights outcomeWeights(int level, String materialId) {
-        return outcomeWeights(level, materialId, null);
+        return outcomeWeights(null, level, materialId, null, SupportOutcomeEffects.NONE);
     }
 
     private static OutcomeWeights outcomeWeights(int level, String materialId, Bonuses smithyBonuses) {
-        return outcomeWeights(level, materialId, smithyBonuses, SupportOutcomeEffects.NONE);
+        return outcomeWeights(null, level, materialId, smithyBonuses, SupportOutcomeEffects.NONE);
     }
 
-    private static OutcomeWeights outcomeWeights(int level, String materialId, Bonuses smithyBonuses, SupportOutcomeEffects supportEffects) {
+    private static OutcomeWeights outcomeWeights(Player player, int level, String materialId,
+                                                Bonuses smithyBonuses, SupportOutcomeEffects supportEffects) {
         double[] w = weights(level, materialId);
         w = SmithyLegacyUtils.applyToOutcomeWeights(w, smithyBonuses);
         SupportOutcomeEffects effects = supportEffects == null ? SupportOutcomeEffects.NONE : supportEffects;
-        double degradeTotal = weightAt(w, 0);
-        double same = weightAt(w, 1);
-        double upgrade = weightAt(w, 2) * effects.upgradeWeightMultiplier;
-        double jackpotTotal = weightAt(w, 3) * effects.jackpotWeightMultiplier;
+        double degradeProtection = Math.min(0.75d, Math.max(0.0d,
+                CharacterPathAddonApi.bonus(player, Bonus.REFINING_DEGRADE_PROTECTION)));
+        double sameChance = Math.min(9.0d, Math.max(0.0d,
+                CharacterPathAddonApi.bonus(player, Bonus.REFINING_SAME_CHANCE)));
+        double upgradeChance = Math.min(9.0d, Math.max(0.0d,
+                CharacterPathAddonApi.bonus(player, Bonus.REFINING_UPGRADE_CHANCE)));
+        double jackpotChance = Math.min(9.0d, Math.max(0.0d,
+                CharacterPathAddonApi.bonus(player, Bonus.REFINING_JACKPOT_CHANCE)));
+        double degradeTotal = weightAt(w, 0) * effects.degradeWeightMultiplier * (1.0d - degradeProtection);
+        double same = weightAt(w, 1) * effects.sameWeightMultiplier * (1.0d + sameChance);
+        double upgrade = weightAt(w, 2) * effects.upgradeWeightMultiplier * (1.0d + upgradeChance);
+        double jackpotTotal = weightAt(w, 3) * effects.jackpotWeightMultiplier * (1.0d + jackpotChance);
 
         double degradeB = level >= 2 ? degradeTotal * DEGRADE_B_SHARE_OF_DEGRADE : 0.0;
         double degrade = degradeTotal - degradeB;
@@ -1343,18 +975,362 @@ public final class ReforgeBenchUI {
                 weights.jackpotB / weights.total);
     }
 
+    /** Native Hytale UI page for equipment refinement. */
+    private static final class ReforgeNativePage extends InteractiveCustomUIPage<ReforgeNativePage.PageEvent> {
+        private final PlayerRef owner;
+        private Snapshot snapshot;
+        private SelectionState state;
+        private volatile boolean dismissed;
+
+        ReforgeNativePage(PlayerRef owner, Snapshot snapshot, SelectionState state) {
+            super(owner, CustomPageLifetime.CanDismiss, PageEvent.CODEC);
+            this.owner = owner;
+            this.snapshot = snapshot;
+            this.state = state;
+        }
+
+        @Override
+        public void build(Ref<EntityStore> playerRef, UICommandBuilder commands,
+                          UIEventBuilder events, Store<EntityStore> store) {
+            Player player = store.getComponent(playerRef, Player.getComponentType());
+            if (player == null) return;
+            commands.append(NATIVE_PAGE_UI);
+            populate(player, commands, events, false);
+        }
+
+        @Override
+        public void handleDataEvent(Ref<EntityStore> playerRef, Store<EntityStore> store, PageEvent event) {
+            super.handleDataEvent(playerRef, store, event);
+            if (dismissed || event == null || event.action == null) return;
+            Player player = store.getComponent(playerRef, Player.getComponentType());
+            if (player == null) return;
+            switch (event.action) {
+                case "select_equipment" -> {
+                    state = new SelectionState(event.target, state == null ? null : state.materialKey,
+                            state == null ? "" : state.supportKey, null, 0, false);
+                    refresh(player);
+                }
+                case "select_material" -> {
+                    state = new SelectionState(state == null ? null : state.equipmentKey, event.target,
+                            state == null ? "" : state.supportKey, null, 0, false);
+                    refresh(player);
+                }
+                case "select_support" -> {
+                    String selected = state == null ? "" : state.supportKey;
+                    state = new SelectionState(state == null ? null : state.equipmentKey,
+                            state == null ? null : state.materialKey,
+                            toggleSupportKey(selected, event.target), null, 0, false);
+                    refresh(player);
+                }
+                case "clear_supports" -> {
+                    state = new SelectionState(state == null ? null : state.equipmentKey,
+                            state == null ? null : state.materialKey, "", null, 0, false);
+                    refresh(player);
+                }
+                case "refine" -> startRefinement(player);
+                default -> { }
+            }
+        }
+
+        @Override
+        public void onDismiss(Ref<EntityStore> playerRef, Store<EntityStore> store) {
+            dismissed = true;
+            processingPlayers.remove(owner);
+            pendingSelections.remove(owner);
+            super.onDismiss(playerRef, store);
+        }
+
+        private void refresh(Player player) {
+            if (dismissed) return;
+            snapshot = collectSnapshot(player);
+            UICommandBuilder commands = new UICommandBuilder();
+            UIEventBuilder events = new UIEventBuilder();
+            populate(player, commands, events, true);
+            sendUpdate(commands, events, false);
+        }
+
+        private void populate(Player player, UICommandBuilder commands,
+                              UIEventBuilder events, boolean replaceContents) {
+            if (snapshot == null) snapshot = collectSnapshot(player);
+            if (state == null) state = new SelectionState(null, null, "", null, 0, false);
+            String equipmentKey = state.equipmentKey;
+            String materialKey = state.materialKey;
+            String supportKey = sanitizeSupportKey(snapshot.supports, state.supportKey);
+            boolean processing = state.processing;
+            int progress = processing ? Math.max(0, Math.min(100, state.progressValue)) : 0;
+
+            Entry selectedEquipment = resolveSelection(snapshot.equipments, equipmentKey);
+            Entry selectedMaterial = resolveMaterialKey(snapshot.materials, materialKey);
+            List<Entry> selectedSupports = resolveSupportKeys(snapshot.supports, supportKey);
+            MaterialRequirement requiredMaterial = getMaterialRequirement(player, selectedEquipment);
+            if (selectedMaterial == null && requiredMaterial != null) {
+                selectedMaterial = findFirstByItemId(snapshot.materials, requiredMaterial.itemId);
+                materialKey = requiredMaterial.itemId;
+            }
+            MaterialRequirement materialRequirement = getMaterialRequirement(player, selectedEquipment, selectedMaterial);
+            int materialCost = materialRequirement == null ? DEFAULT_MATERIAL_COST : materialRequirement.cost;
+            String materialName = materialRequirement == null
+                    ? t(player, "ui.reforge.material")
+                    : resolveMaterialName(player, materialRequirement.itemId,
+                            findFirstByItemId(snapshot.materials, materialRequirement.itemId));
+            int materialCount = materialRequirement == null ? 0
+                    : countMaterials(snapshot.materials, materialRequirement.itemId);
+
+            Preview preview = buildPreview(player, selectedEquipment, selectedMaterial, selectedSupports);
+            String status = state.statusText == null ? t(player, "ui.reforge.status_idle") : state.statusText;
+            if (!processing) {
+                if (selectedEquipment == null) {
+                    status = t(player, "ui.reforge.status_no_equipment");
+                } else if (preview.currentLevel >= getMaxUpgradeLevel()) {
+                    status = t(player, "ui.reforge.status_max_level");
+                } else if (materialCount < materialCost) {
+                    status = t(player, "ui.reforge.status_need_material", materialCost, materialName);
+                } else if (t(player, "ui.reforge.status_idle").equals(status)) {
+                    status = t(player, "ui.reforge.status_ready");
+                }
+            }
+            state = new SelectionState(equipmentKey, materialKey, supportKey, status, progress, processing);
+            pendingSelections.put(owner, state);
+
+            commands.set("#BenchTitle.Text", t(player, "ui.reforge.title"));
+            commands.set("#EquipmentPanelTitle.Text", t(player, "ui.reforge.equipment"));
+            commands.set("#EquipmentHint.Text", t(player, "ui.reforge.equipment"));
+            commands.set("#CurrentDamageTitle.Text", t(player, "ui.reforge.current_damage"));
+            commands.set("#ExpectedDamageTitle.Text", t(player, "ui.reforge.expected_damage"));
+            commands.set("#RefinementPanelTitle.Text", t(player, "ui.reforge.material"));
+            commands.set("#ChancePanelTitle.Text", t(player, "ui.reforge.expected_outcome"));
+            commands.set("#ChanceBreakLabel.Text", t(player, "ui.reforge.chance_break"));
+            commands.set("#ChanceDegradeLabel.Text", t(player, "ui.reforge.chance_degrade"));
+            commands.set("#ChanceSameLabel.Text", t(player, "ui.reforge.chance_same"));
+            commands.set("#ChanceUpgradeLabel.Text", t(player, "ui.reforge.chance_upgrade"));
+            commands.set("#ChanceJackpotLabel.Text", t(player, "ui.reforge.chance_jackpot"));
+            commands.set("#ChanceBreakValue.Text", preview.chanceBreak);
+            commands.set("#ChanceDegradeValue.Text", preview.chanceDegrade);
+            commands.set("#ChanceSameValue.Text", preview.chanceSame);
+            commands.set("#ChanceUpgradeValue.Text", preview.chanceUpgrade);
+            commands.set("#ChanceJackpotValue.Text", preview.chanceJackpot);
+            commands.set("#ChanceNote.Text", preview.chanceNote);
+            commands.set("#SelectedEquipmentIcon.ItemId",
+                    selectedEquipment == null ? "" : selectedEquipment.itemId);
+            commands.set("#SelectedEquipmentIcon.Visible", selectedEquipment != null);
+            commands.set("#SelectedEquipmentName.Text", buildMetadataName(selectedEquipment));
+            commands.set("#SelectedEquipmentLevel.Text", buildMetadataLevel(selectedEquipment));
+            commands.set("#RefineProgressTitle.Text", t(player, "ui.reforge.refine_progress"));
+            commands.set("#RefineStatus.Text", status);
+            commands.set("#RefineMaterialCost.Text",
+                    t(player, "ui.reforge.consumes_material", materialCost, materialName));
+            commands.set("#RefineButton.Text", t(player, "ui.reforge.button_refine"));
+            commands.set("#RefineProgress.Value", progress / 100.0f);
+            commands.set("#RefinePercent.Text", progress + "%");
+
+            boolean canProcess = !shouldDisable(processing, selectedEquipment, materialCount, materialCost);
+            commands.set("#RefineButton.Visible", canProcess);
+            commands.set("#RefineUnavailable.Visible", !canProcess && !processing);
+            commands.set("#RefineBusy.Visible", processing);
+            events.addEventBinding(CustomUIEventBindingType.Activating, "#RefineButton",
+                    EventData.of("Action", "refine"));
+            if (replaceContents) {
+                commands.clear("#EquipmentList");
+                commands.clear("#MaterialCardRow");
+                commands.clear("#SupportList");
+                commands.clear("#CurrentDamageRows");
+                commands.clear("#ExpectedDamageRows");
+            }
+            appendEquipmentCards(commands, events, player, equipmentKey);
+            appendMaterialCards(commands, events, player, materialKey);
+            appendSupportCards(commands, events, player, supportKey);
+            appendStatRows(commands, "#CurrentDamageRows", buildDamageRows(player, selectedEquipment, false));
+            appendStatRows(commands, "#ExpectedDamageRows", buildDamageRows(player, selectedEquipment, true));
+        }
+
+        private void appendEquipmentCards(UICommandBuilder commands, UIEventBuilder events,
+                                          Player player, String selectedKey) {
+            if (snapshot.equipments.isEmpty()) {
+                commands.set("#EquipmentEmpty.Text", t(player, "ui.reforge.no_equipment"));
+                commands.set("#EquipmentEmpty.Visible", true);
+            } else {
+                commands.set("#EquipmentEmpty.Visible", false);
+            }
+            int height = 0;
+            for (int i = 0; i < snapshot.equipments.size(); i++) {
+                Entry entry = snapshot.equipments.get(i);
+                if (entry == null || entry.item == null || entry.item.isEmpty()) continue;
+                commands.append("#EquipmentList", EQUIPMENT_CARD_UI);
+                String base = child("#EquipmentList", i);
+                boolean selected = String.valueOf(i).equals(selectedKey);
+                int level = ReforgeEquip.getLevelFromItem(entry.item);
+                commands.set(base + " #EquipmentIcon.ItemId", entry.itemId);
+                commands.set(base + " #EquipmentName.Text", entry.displayName);
+                commands.set(base + " #EquipmentTier.Text", (ReforgeEquip.isArmor(entry.item)
+                        && !ReforgeEquip.isWeapon(entry.item) ? "Armor" : "Weapon")
+                        + "  |  +" + level + "  |  " + tierLabelForLevel(level));
+                commands.set(base + " #EquipmentSelected.Visible", selected);
+                events.addEventBinding(CustomUIEventBindingType.Activating, base + " #EquipmentCardHit",
+                        EventData.of("Action", "select_equipment").append("Target", String.valueOf(i)));
+                height += 82;
+            }
+            commands.set("#EquipmentList.ContentHeight", Math.max(720, height));
+        }
+
+        private void appendMaterialCards(UICommandBuilder commands, UIEventBuilder events,
+                                         Player player, String selectedMaterialId) {
+            List<RefinementConfig.MaterialTier> tiers = materialTierCards();
+            for (int i = 0; i < tiers.size(); i++) {
+                RefinementConfig.MaterialTier tier = tiers.get(i);
+                String itemId = tier.itemId == null || tier.itemId.isBlank()
+                        ? DEFAULT_MATERIAL_ID : tier.itemId;
+                Entry owned = findFirstByItemId(snapshot.materials, itemId);
+                int count = countMaterials(snapshot.materials, itemId);
+                commands.append("#MaterialCardRow", MATERIAL_CARD_UI);
+                String base = child("#MaterialCardRow", i);
+                boolean selected = itemId.equalsIgnoreCase(selectedMaterialId == null ? "" : selectedMaterialId);
+                commands.set(base + " #MaterialIcon.ItemId", itemId);
+                commands.set(base + " #MaterialName.Text", resolveMaterialName(player, itemId, owned));
+                commands.set(base + " #MaterialCount.Text", "x" + count);
+                commands.set(base + " #MaterialSelected.Visible", selected);
+                events.addEventBinding(CustomUIEventBindingType.Activating, base + " #MaterialCardHit",
+                        EventData.of("Action", "select_material").append("Target", itemId));
+            }
+            commands.set("#MaterialCardRow.ContentWidth", tiers.size() * 104);
+        }
+
+        private void appendSupportCards(UICommandBuilder commands, UIEventBuilder events,
+                                        Player player, String selectedSupportKey) {
+            Set<String> selectedIds = supportSelectionSet(selectedSupportKey);
+            commands.append("#SupportList", SUPPORT_NONE_CARD_UI);
+            String noneCard = child("#SupportList", 0);
+            commands.set(noneCard + " #SupportNoneSelected.Visible", selectedIds.isEmpty());
+            commands.set(noneCard + " #SupportNoneText.Text", t(player, "ui.reforge.support_none"));
+            events.addEventBinding(CustomUIEventBindingType.Activating, noneCard + " #SupportNoneHit",
+                    EventData.of("Action", "clear_supports"));
+            List<Entry> supports = combinedSupports(snapshot.supports);
+            int height = 64;
+            for (int i = 0; i < supports.size(); i++) {
+                Entry entry = supports.get(i);
+                if (entry == null || entry.item == null || entry.item.isEmpty()) continue;
+                commands.append("#SupportList", SUPPORT_CARD_UI);
+                String base = child("#SupportList", i + 1);
+                boolean selected = selectedIds.contains(normalizeSupportId(entry.itemId));
+                commands.set(base + " #SupportIcon.ItemId", entry.itemId);
+                commands.set(base + " #SupportName.Text", entry.displayName);
+                commands.set(base + " #SupportDescription.Text", supportDescription(player, entry));
+                commands.set(base + " #SupportQuantity.Text", "Held: " + entry.quantity);
+                commands.set(base + " #SupportSelected.Visible", selected);
+                events.addEventBinding(CustomUIEventBindingType.Activating, base + " #SupportCardHit",
+                        EventData.of("Action", "select_support").append("Target", entry.itemId));
+                height += 98;
+            }
+            commands.set("#SupportList.ContentHeight", Math.max(560, height));
+        }
+
+        private void appendStatRows(UICommandBuilder commands, String parent, String content) {
+            String[] rows = content == null ? new String[0] : content.split("\\n");
+            int count = 0;
+            for (String row : rows) {
+                if (row == null || row.isBlank()) continue;
+                String[] parts = row.split("\\t", 2);
+                commands.append(parent, "Pages/RefinementStatRow.ui");
+                String base = child(parent, count++);
+                commands.set(base + " #StatLabel.Text", parts.length > 0 ? parts[0] : "");
+                commands.set(base + " #StatValue.Text", parts.length > 1 ? parts[1] : "");
+            }
+            commands.set(parent + ".ContentHeight", count * 26);
+        }
+
+        private void startRefinement(Player player) {
+            if (dismissed || Boolean.TRUE.equals(processingPlayers.get(owner))) return;
+            snapshot = collectSnapshot(player);
+            String equipmentKey = state == null ? null : state.equipmentKey;
+            String materialKey = state == null ? null : state.materialKey;
+            String supportKey = sanitizeSupportKey(snapshot.supports, state == null ? "" : state.supportKey);
+            Entry equipment = resolveSelection(snapshot.equipments, equipmentKey);
+            Entry material = resolveMaterialKey(snapshot.materials, materialKey);
+            List<Entry> supports = resolveSupportKeys(snapshot.supports, supportKey);
+            int materialCount = material == null ? 0 : countMaterials(snapshot.materials, material.itemId);
+            MaterialRequirement requirement = getMaterialRequirement(player, equipment, material);
+            int cost = requirement == null ? DEFAULT_MATERIAL_COST : requirement.cost;
+            if (shouldDisable(false, equipment, materialCount, cost)) {
+                refresh(player);
+                return;
+            }
+
+            processingPlayers.put(owner, true);
+            state = new SelectionState(equipmentKey, materialKey, supportKey,
+                    t(player, "ui.reforge.status_processing"), 0, true);
+            sfxConfig.playReforgeStart(player);
+            refresh(player);
+            for (int elapsed = PROGRESS_TICK_MS; elapsed < PROCESS_DURATION_MS; elapsed += PROGRESS_TICK_MS) {
+                final int delay = elapsed;
+                final int timedProgress = Math.min(99,
+                        (int) Math.round(((delay + PROGRESS_TICK_MS) * 100.0) / PROCESS_DURATION_MS));
+                scheduler.schedule(() -> player.getWorld().execute(() -> updateProgress(player, timedProgress)),
+                        delay, TimeUnit.MILLISECONDS);
+            }
+            scheduler.schedule(() -> player.getWorld().execute(() -> {
+                try {
+                    if (dismissed || !Boolean.TRUE.equals(processingPlayers.get(owner))) return;
+                    ProcessResult result = processSelection(player, equipment, material, supports);
+                    state = new SelectionState(equipmentKey, materialKey, supportKey,
+                            result.status, result.progress, false);
+                } finally {
+                    processingPlayers.remove(owner);
+                    if (!dismissed) refresh(player);
+                }
+            }), PROCESS_DURATION_MS, TimeUnit.MILLISECONDS);
+        }
+
+        private void updateProgress(Player player, int progress) {
+            if (dismissed || !Boolean.TRUE.equals(processingPlayers.get(owner))) return;
+            state = new SelectionState(state.equipmentKey, state.materialKey, state.supportKey,
+                    t(player, "ui.reforge.status_processing"), progress, true);
+            pendingSelections.put(owner, state);
+            UICommandBuilder commands = new UICommandBuilder();
+            commands.set("#RefineProgress.Value", progress / 100.0f);
+            commands.set("#RefinePercent.Text", progress + "%");
+            sendUpdate(commands, false);
+        }
+
+        private static String child(String parent, int index) {
+            return parent + "[" + index + "]";
+        }
+
+        public static final class PageEvent {
+            public static final BuilderCodec<PageEvent> CODEC = BuilderCodec.<PageEvent>builder(
+                            PageEvent.class, PageEvent::new)
+                    .append(new KeyedCodec<>("Action", Codec.STRING),
+                            (event, value) -> event.action = value, event -> event.action).add()
+                    .append(new KeyedCodec<>("Target", Codec.STRING),
+                            (event, value) -> event.target = value, event -> event.target).add()
+                    .build();
+
+            public String action;
+            public String target;
+
+            public PageEvent() { }
+        }
+    }
+
     private static final class SupportOutcomeEffects {
-        static final SupportOutcomeEffects NONE = new SupportOutcomeEffects(0.0d, 0.0d, 1.0d, 1.0d);
+        static final SupportOutcomeEffects NONE = new SupportOutcomeEffects(
+                0.0d, 0.0d, 0.0d, 1.0d, 1.0d, 1.0d, 1.0d);
 
         final double upgradeGuaranteeChance;
         final double jackpotGuaranteeChance;
+        final double breakProtectionFraction;
+        final double degradeWeightMultiplier;
+        final double sameWeightMultiplier;
         final double upgradeWeightMultiplier;
         final double jackpotWeightMultiplier;
 
         SupportOutcomeEffects(double upgradeGuaranteeChance, double jackpotGuaranteeChance,
-                              double upgradeWeightMultiplier, double jackpotWeightMultiplier) {
+                              double breakProtectionFraction, double degradeWeightMultiplier,
+                              double sameWeightMultiplier, double upgradeWeightMultiplier,
+                              double jackpotWeightMultiplier) {
             this.upgradeGuaranteeChance = Math.max(0.0d, Math.min(1.0d, upgradeGuaranteeChance));
             this.jackpotGuaranteeChance = Math.max(0.0d, Math.min(1.0d, jackpotGuaranteeChance));
+            this.breakProtectionFraction = Math.max(0.0d, Math.min(0.95d, breakProtectionFraction));
+            this.degradeWeightMultiplier = Math.max(0.0d, Math.min(10.0d, degradeWeightMultiplier));
+            this.sameWeightMultiplier = Math.max(0.0d, Math.min(10.0d, sameWeightMultiplier));
             this.upgradeWeightMultiplier = Math.max(0.0d, Math.min(10.0d, upgradeWeightMultiplier));
             this.jackpotWeightMultiplier = Math.max(0.0d, Math.min(10.0d, jackpotWeightMultiplier));
         }
@@ -1362,6 +1338,9 @@ public final class ReforgeBenchUI {
         boolean hasAny() {
             return upgradeGuaranteeChance > 0.0d
                     || jackpotGuaranteeChance > 0.0d
+                    || breakProtectionFraction > 0.0d
+                    || Math.abs(degradeWeightMultiplier - 1.0d) > 0.0001d
+                    || Math.abs(sameWeightMultiplier - 1.0d) > 0.0001d
                     || Math.abs(upgradeWeightMultiplier - 1.0d) > 0.0001d
                     || Math.abs(jackpotWeightMultiplier - 1.0d) > 0.0001d;
         }
@@ -1482,21 +1461,9 @@ public final class ReforgeBenchUI {
         return null;
     }
 
-    private static int findMaterialIndex(List<Entry> entries, String itemId) {
-        if (entries == null || entries.isEmpty() || itemId == null) return -1;
-        for (int i = 0; i < entries.size(); i++) {
-            Entry entry = entries.get(i);
-            if (entry != null && entry.itemId != null && entry.itemId.equalsIgnoreCase(itemId)) {
-                return i;
-            }
-        }
-        return -1;
-    }
 
-    private static boolean materialMatches(Entry entry, String itemId) {
-        if (entry == null || entry.itemId == null || itemId == null) return false;
-        return entry.itemId.equalsIgnoreCase(itemId);
-    }
+
+
 
     private static String resolveMaterialName(Player player, String itemId, Entry entry) {
         if (entry != null && entry.displayName != null && !entry.displayName.isBlank()) {
@@ -1554,10 +1521,7 @@ public final class ReforgeBenchUI {
         return supportMaterial(itemId) != null;
     }
 
-    private static boolean isHammerItem(String itemId) {
-        RefinementConfig.SupportMaterial support = supportMaterial(itemId);
-        return support != null && support.usesDurability();
-    }
+
 
     private static RefinementConfig.SupportMaterial supportMaterial(Entry support) {
         return support == null ? null : supportMaterial(support.itemId);
@@ -1628,17 +1592,14 @@ public final class ReforgeBenchUI {
         return selected;
     }
 
-    private static SupportOutcomeEffects supportOutcomeEffects(List<Entry> supports) {
-        if (supports == null || supports.isEmpty()) {
-            return SupportOutcomeEffects.NONE;
-        }
+    private static SupportOutcomeEffects supportOutcomeEffects(List<Entry> supports, Player player) {
         double upgradeGuaranteeMiss = 1.0d;
         double jackpotGuaranteeMiss = 1.0d;
         double upgradeWeightMultiplier = 1.0d;
         double jackpotWeightMultiplier = 1.0d;
         boolean any = false;
         Set<String> appliedIds = new LinkedHashSet<>();
-        for (Entry support : supports) {
+        for (Entry support : supports == null ? List.<Entry>of() : supports) {
             RefinementConfig.SupportMaterial material = supportMaterial(support);
             if (material == null
                     || material.consumeMode == RefinementConfig.SupportConsumeMode.ON_BLOCK
@@ -1661,6 +1622,9 @@ public final class ReforgeBenchUI {
         return new SupportOutcomeEffects(
                 1.0d - upgradeGuaranteeMiss,
                 1.0d - jackpotGuaranteeMiss,
+                0.0d,
+                1.0d,
+                1.0d,
                 upgradeWeightMultiplier,
                 jackpotWeightMultiplier);
     }
@@ -1745,25 +1709,7 @@ public final class ReforgeBenchUI {
         UIInventoryUtils.removeItem(player, entry.container == ContainerKind.HOTBAR, entry.slot, 1);
     }
 
-    private static String buildMetadata(Player player, Entry equipment) {
-        if (equipment == null || equipment.item == null || equipment.item.isEmpty()) {
-            return t(player, "ui.reforge.metadata_no_equipment");
-        }
-        ItemStack item = equipment.item;
-        int level = ReforgeEquip.getLevelFromItem(item);
 
-        StringBuilder sb = new StringBuilder();
-        sb.append(t(player, "ui.reforge.metadata_line_name", equipment.displayName)).append("\n");
-        sb.append(t(player, "ui.reforge.metadata_line_level", level));
-        if (ReforgeEquip.hasSoftcorePenalty(item)) {
-            sb.append("\n").append(t(player,
-                    "ui.reforge.metadata_softcore_value",
-                    format3(ReforgeEquip.getSoftcoreStatMultiplier(item)),
-                    formatPercent(1.0 - ReforgeEquip.getSoftcoreStatMultiplier(item)),
-                    ReforgeEquip.getSoftcoreBreakCount(item)));
-        }
-        return sb.toString();
-    }
 
     private static String buildMetadataName(Entry equipment) {
         if (equipment == null || equipment.item == null || equipment.item.isEmpty()) {
@@ -1772,14 +1718,14 @@ public final class ReforgeBenchUI {
         return equipment.displayName;
     }
 
-    private static String buildCurrentDamageRowsHtml(Player player, Entry equipment) {
+    private static String buildCurrentDamageRows(Player player, Entry equipment) {
         if (equipment == null || equipment.item == null || equipment.item.isEmpty()) {
             return statRow(t(player, "ui.reforge.no_equipment"), t(player, "ui.reforge.preview_select_item"));
         }
         ItemStack item = equipment.item;
         int level = ReforgeEquip.getLevelFromItem(item);
         StringBuilder sb = new StringBuilder();
-        sb.append(statRow(t(player, "ui.reforge.equipment"), equipment.displayName + " +" + level, "#F8D36A", "#FFFFFF"));
+        sb.append(statRow(t(player, "ui.reforge.equipment"), equipment.displayName, "#F8D36A", "#FFFFFF"));
 
         if (ReforgeEquip.isArmor(item) && !ReforgeEquip.isWeapon(item)) {
             ArmorProfile armor = armorProfile(item, level);
@@ -1794,7 +1740,7 @@ public final class ReforgeBenchUI {
 
         List<EquipmentDamageTooltipMath.DamageBreakdown> breakdowns =
                 EquipmentDamageTooltipMath.getDamageBreakdownFromInteractionVars(item.getItemId());
-        WeaponDamageProfile averageProfile = weaponProfile(item, level, 0.0);
+        WeaponDamageProfile averageProfile = weaponProfile(player, item, level, 0.0);
         sb.append(statRow(t(player, "ui.reforge.damage_multiplier"), "x" + format3(averageProfile.multiplier), "#83D8FF", "#83D8FF"));
         sb.append(statRow(t(player, "ui.reforge.essence_resonance_damage"), bonusLine(averageProfile.damageFlat, averageProfile.damagePercent), "#77DD77", "#77DD77"));
         appendWeaponElementalDamageRows(player, sb, item, averageProfile.normal);
@@ -1813,7 +1759,7 @@ public final class ReforgeBenchUI {
                 sb.append(statRow("...", t(player, "ui.reforge.more_rows", breakdowns.size() - rendered)));
                 break;
             }
-            WeaponDamageProfile profile = weaponProfile(item, level, breakdown.getBaseValue());
+            WeaponDamageProfile profile = weaponProfile(player, item, level, breakdown.getBaseValue());
             sb.append(statRow(breakdown.getLabel(), formatDamageValue(profile.normal), "#D8DEE9", "#FFFFFF"));
             rendered++;
         }
@@ -1823,7 +1769,7 @@ public final class ReforgeBenchUI {
         return sb.toString();
     }
 
-    private static String buildExpectedDamageRowsHtml(Player player, Entry equipment) {
+    private static String buildExpectedDamageRows(Player player, Entry equipment) {
         if (equipment == null || equipment.item == null || equipment.item.isEmpty()) {
             return statRow(t(player, "ui.reforge.expected_outcome"), t(player, "ui.reforge.preview_select_equipment_note"));
         }
@@ -1852,8 +1798,8 @@ public final class ReforgeBenchUI {
 
         List<EquipmentDamageTooltipMath.DamageBreakdown> breakdowns =
                 EquipmentDamageTooltipMath.getDamageBreakdownFromInteractionVars(item.getItemId());
-        WeaponDamageProfile currentAverage = weaponProfile(item, level, 0.0);
-        WeaponDamageProfile nextAverage = weaponProfile(item, nextLevel, 0.0);
+        WeaponDamageProfile currentAverage = weaponProfile(player, item, level, 0.0);
+        WeaponDamageProfile nextAverage = weaponProfile(player, item, nextLevel, 0.0);
         sb.append(statRow(t(player, "ui.reforge.damage_multiplier"), "x" + format3(nextAverage.multiplier), "#83D8FF", "#83D8FF"));
         sb.append(statRow(t(player, "ui.reforge.essence_resonance_damage"), bonusLine(currentAverage.damageFlat, currentAverage.damagePercent), "#77DD77", "#77DD77"));
         appendWeaponElementalDamageRows(player, sb, item, nextAverage.normal);
@@ -1872,7 +1818,7 @@ public final class ReforgeBenchUI {
                 sb.append(statRow("...", t(player, "ui.reforge.more_rows", breakdowns.size() - rendered)));
                 break;
             }
-            WeaponDamageProfile next = weaponProfile(item, nextLevel, breakdown.getBaseValue());
+            WeaponDamageProfile next = weaponProfile(player, item, nextLevel, breakdown.getBaseValue());
             sb.append(statRow(breakdown.getLabel(), formatDamageValue(next.normal), "#D8DEE9", "#FFFFFF"));
             rendered++;
         }
@@ -1883,52 +1829,26 @@ public final class ReforgeBenchUI {
     }
 
     private static String statRow(String label, String value) {
-        return statRow(label, value, "#D8DEE9", "#FFFFFF");
+        return (label == null ? "" : label) + "\t" + (value == null ? "" : value) + "\n";
     }
 
-    private static String statRow(String label, String value, String labelColor, String valueColor) {
-        return "<div style=\"anchor-width:338; layout-mode:left; spacing:8;\">"
-                + "<p style=\"anchor-width:126; font-size:14; color:" + escapeHtml(labelColor) + "; white-space:nowrap;\">"
-                + escapeHtml(label)
-                + "</p><p style=\"anchor-width:204; font-size:14; color:" + escapeHtml(valueColor) + "; white-space:nowrap;\">"
-                + escapeHtml(value)
-                + "</p></div>";
+    private static String statRow(String label, String value, String ignoredLabelColor, String ignoredValueColor) {
+        // The native RefinementStatRow.ui document owns colors and layout.
+        return statRow(label, value);
     }
 
-    private static String beforeAfter(double before, double after) {
-        return formatDamageValue(before) + " → " + formatDamageValue(after);
+    private static String buildDamageRows(Player player, Entry equipment, boolean expected) {
+        return expected ? buildExpectedDamageRows(player, equipment)
+                : buildCurrentDamageRows(player, equipment);
     }
 
-    private static EquipmentDamageTooltipMath.StatSummary weaponSummary(ItemStack item, int level, double baseOverride) {
-        SocketData socketData = SocketManager.getSocketData(item);
-        double partsMultiplier = partsDamageMultiplier(item);
-        double softcoreMultiplier = ReforgeEquip.getSoftcoreStatMultiplier(item);
-        double ascensionMultiplier = AscensionUtils.getAscensionBaseMultiplier(item);
-        if (baseOverride > 0.0) {
-            return new EquipmentDamageTooltipMath.StatSummary(
-                    baseOverride,
-                    EquipmentDamageTooltipMath.computeBuffedWeaponDamage(
-                            item.getItemId(),
-                            baseOverride,
-                            level,
-                            socketData,
-                            partsMultiplier,
-                            softcoreMultiplier,
-                            ascensionMultiplier));
-        }
-        return EquipmentDamageTooltipMath.computeWeaponDamageSummary(
-                item.getItemId(),
-                level,
-                socketData,
-                partsMultiplier,
-                softcoreMultiplier);
-    }
 
-    private static double weaponDamage(ItemStack item, double baseDamage, int level) {
-        return weaponSummary(item, level, baseDamage).getBuffedValue();
-    }
 
-    private static WeaponDamageProfile weaponProfile(ItemStack item, int level, double baseOverride) {
+
+
+
+
+    private static WeaponDamageProfile weaponProfile(Player player, ItemStack item, int level, double baseOverride) {
         SocketData socketData = SocketManager.getSocketData(item);
         double base = baseOverride > 0.0
                 ? baseOverride
@@ -1937,24 +1857,22 @@ public final class ReforgeBenchUI {
         double softcoreMultiplier = ReforgeEquip.getSoftcoreStatMultiplier(item);
         double refineMultiplier = statMultiplierForLevel(level, false);
         double[] damageBonus = weaponStatBonus(item, socketData, EssenceEffect.StatType.DAMAGE);
-        double[] attackSpeedBonus = weaponStatBonus(item, socketData, EssenceEffect.StatType.ATTACK_SPEED);
         double[] critChanceBonus = weaponStatBonus(item, socketData, EssenceEffect.StatType.CRIT_CHANCE);
         double[] critDamageBonus = weaponStatBonus(item, socketData, EssenceEffect.StatType.CRIT_DAMAGE);
 
         double damageFlat = damageBonus[0];
         double damagePercent = damageBonus[1];
-        double attackSpeedPercent = attackSpeedBonus[1];
         double critChance = Math.max(0.0, Math.min(100.0, critChanceBonus[1]));
         double critDamage = Math.max(0.0, Math.min(200.0, critDamageBonus[1]));
         double multiplier = refineMultiplier
                 * softcoreMultiplier
                 * (1.0 + (damagePercent / 100.0))
-                * partsMultiplier
-                * (1.0 + (attackSpeedPercent / 100.0));
+                * partsMultiplier;
         double normal = Math.max(0.0, (base * multiplier) + damageFlat);
         double crit = normal * (1.0 + (critDamage / 100.0));
         double expected = normal * (1.0 + ((critChance / 100.0) * (critDamage / 100.0)));
-        return new WeaponDamageProfile(base, damageFlat, damagePercent, critChance, critDamage, multiplier, normal, crit, expected);
+        return new WeaponDamageProfile(base, damageFlat, damagePercent, critChance, critDamage,
+                multiplier, normal, crit, expected);
     }
 
     private static double[] weaponStatBonus(ItemStack item, SocketData socketData, EssenceEffect.StatType stat) {
@@ -2124,98 +2042,16 @@ public final class ReforgeBenchUI {
         return "+" + ReforgeEquip.getLevelFromItem(equipment.item);
     }
 
-    private static String buildSupportDurabilityText(Player player, Entry support) {
-        if (support == null || support.item == null || support.item.isEmpty()) {
-            return t(player, "ui.reforge.support_durability_none");
-        }
-        ItemStack item = support.item;
-        double max = item.getMaxDurability();
-        double cur = item.getDurability();
-        if (max <= 0.0d) {
-            return t(player, "ui.reforge.support_durability_na");
-        }
-        int maxInt = (int) Math.round(max);
-        int curInt = (int) Math.round(cur);
-        int percent = (int) Math.round((cur / max) * 100.0);
-        percent = Math.max(0, Math.min(100, percent));
-        return t(player, "ui.reforge.support_durability_value", percent, curInt, maxInt);
-    }
 
-    private static String buildMetadataCurrentStat(Player player, Entry equipment) {
-        if (equipment == null || equipment.item == null || equipment.item.isEmpty()) {
-            return t(player, "ui.reforge.metadata_current_stat_none");
-        }
-        ItemStack item = equipment.item;
-        boolean isArmor = ReforgeEquip.isArmor(item) && !ReforgeEquip.isWeapon(item);
-        int level = ReforgeEquip.getLevelFromItem(item);
-        double currentMult = ReforgeEquip.getEffectiveRefinementMultiplier(item, isArmor);
-        String statLabel = isArmor ? t(player, "ui.reforge.stat_defense") : t(player, "ui.reforge.stat_damage");
-        return t(player, "ui.reforge.metadata_current_stat_value", statLabel, format3(currentMult), formatPercent(currentMult - 1.0));
-    }
 
-    private static String buildMetadataBaseStat(Player player, Entry equipment) {
-        if (equipment == null || equipment.item == null || equipment.item.isEmpty()) {
-            return t(player, "ui.reforge.metadata_base_stat_none");
-        }
-        ItemStack item = equipment.item;
-        String itemId = item.getItemId();
-        if (itemId == null || itemId.isBlank()) {
-            return t(player, "ui.reforge.metadata_base_stat_none");
-        }
-        boolean isArmor = ReforgeEquip.isArmor(item) && !ReforgeEquip.isWeapon(item);
-        int level = ReforgeEquip.getLevelFromItem(item);
-        SocketData socketData = SocketManager.getSocketData(item);
-        double softcoreMultiplier = ReforgeEquip.getSoftcoreStatMultiplier(item);
-        if (isArmor) {
-            EquipmentDamageTooltipMath.StatSummary summary =
-                    EquipmentDamageTooltipMath.computeArmorDefenseSummary(itemId, level, socketData, softcoreMultiplier);
-            if (summary.getBaseValue() <= 0.0) {
-                return t(player, "ui.reforge.metadata_base_defense_na");
-            }
-            return t(player, "ui.reforge.metadata_base_defense_value",
-                    formatDamageValue(summary.getBaseValue()),
-                    formatDamageValue(summary.getBuffedValue()));
-        }
-        EquipmentDamageTooltipMath.StatSummary summary =
-                EquipmentDamageTooltipMath.computeWeaponDamageSummary(itemId, level, socketData, 1.0, softcoreMultiplier);
-        if (summary.getBaseValue() <= 0.0) {
-            return t(player, "ui.reforge.metadata_base_damage_na");
-        }
-        return t(player, "ui.reforge.metadata_base_damage_value",
-                formatDamageValue(summary.getBaseValue()),
-                formatDamageValue(summary.getBuffedValue()));
-    }
 
-    private static String loadTemplate() {
-        return UITemplateUtils.loadTemplate(
-                ReforgeBenchUI.class,
-                TEMPLATE_PATH,
-                "<div><p>Reforge Bench UI template missing.</p></div>",
-                "ReforgeBenchUI");
-    }
+
+
+
+
 
     private static Entry resolveSelection(List<Entry> entries, String value) {
-        return HyUIReflectionUtils.resolveIndexSelection(entries, value);
-    }
-
-    private static String extractEventValue(Object eventObj) {
-        return HyUIReflectionUtils.extractEventValue(eventObj);
-    }
-
-    private static String getContextValue(Object ctxObj, String... keys) {
-        return HyUIReflectionUtils.getContextValue(ctxObj, keys);
-    }
-
-    private static Object getStore(PlayerRef playerRef) throws Exception {
-        return HyUIReflectionUtils.getStore(playerRef);
-    }
-
-    private static void closePageIfOpen(PlayerRef playerRef) {
-        HyUIReflectionUtils.closePageIfOpen(openPages, playerRef);
-    }
-
-    private static String escapeHtml(String text) {
-        return UITemplateUtils.escapeHtml(text);
+        return UIInventoryUtils.resolveIndex(entries, value);
     }
 
     private static String format3(double value) {
@@ -2311,12 +2147,21 @@ public final class ReforgeBenchUI {
             if (sb.length() > 0) {
                 sb.append(" ");
             }
-            sb.append("Support odds:");
+            sb.append("Refinement modifiers:");
             if (effects.upgradeGuaranteeChance > 0.0d) {
                 sb.append(" Upgrade guaranteed ").append(formatPercent(effects.upgradeGuaranteeChance)).append(".");
             }
             if (effects.jackpotGuaranteeChance > 0.0d) {
                 sb.append(" Jackpot guaranteed ").append(formatPercent(effects.jackpotGuaranteeChance)).append(".");
+            }
+            if (effects.breakProtectionFraction > 0.0d) {
+                sb.append(" Break chance reduced ").append(formatPercent(effects.breakProtectionFraction)).append(".");
+            }
+            if (Math.abs(effects.degradeWeightMultiplier - 1.0d) > 0.0001d) {
+                sb.append(" Degrade weight x").append(format3(effects.degradeWeightMultiplier)).append(".");
+            }
+            if (Math.abs(effects.sameWeightMultiplier - 1.0d) > 0.0001d) {
+                sb.append(" Same weight x").append(format3(effects.sameWeightMultiplier)).append(".");
             }
             if (Math.abs(effects.upgradeWeightMultiplier - 1.0d) > 0.0001d) {
                 sb.append(" Upgrade weight x").append(format3(effects.upgradeWeightMultiplier)).append(".");
@@ -2336,7 +2181,5 @@ public final class ReforgeBenchUI {
         return sb.toString();
     }
 
-    private static String antiDegradationName(Player player) {
-        return LangLoader.resolveTranslation("items." + ANTI_DEGRADATION_ID + ".name", LangLoader.getPlayerLanguage(player));
-    }
+
 }

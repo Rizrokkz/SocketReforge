@@ -37,6 +37,8 @@ public enum LoreEffectType {
     CHARGE_ATTACK,
     OMNISLASH,
     OCTASLASH,
+    RUNE_OCTASLASH,
+    CORE_ABILITY_RUNE,
     PUMMEL,
     BLOOD_RUSH,
     CAUSTIC_FINALE,

@@ -46,7 +46,6 @@ bin/
 gradle/wrapper/gradle-wrapper.jar
 lib/lombok-1.18.42.jar
 libs/HytaleServer.jar
-tools/assetkeyvalidator-override/AssetKeyValidatorOverride.jar
 /lib/
 /build/
 /server/
@@ -58,3 +57,9 @@ tools/assetkeyvalidator-override/AssetKeyValidatorOverride.jar
 /tmp
 /tmp_assets
 /plans
+/tools
+!/tools/
+/tools/*
+!/tools/skill_tree_editor.py
+!/tools/README_skill_tree_editor.md
+!/tools/Run_Skill_Tree_Editor.bat

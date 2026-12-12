@@ -48,11 +48,7 @@ public class ResonantCompendiumUse extends SimpleInteraction {
         }
 
         if (type == InteractionType.Secondary) {
-            if (ResonantCompendiumUI.isAvailable()) {
-                ResonantCompendiumUI.open(player, context.getHeldItemSlot());
-            } else {
-                player.getPlayerRef().sendMessage(Message.raw("HyUI not installed - compendium UI disabled."));
-            }
+            ResonantCompendiumUI.open(player, context.getHeldItemSlot());
             return;
         }
 

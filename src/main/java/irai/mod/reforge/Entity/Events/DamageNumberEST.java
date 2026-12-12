@@ -77,7 +77,7 @@ public class DamageNumberEST extends DamageEventSystem {
     private static final HytaleLogger ROOT_LOGGER = HytaleLogger.getLogger();
     private static final Level DEBUG_LOG_LEVEL = Level.WARNING;
     private static final long CULL_BUCKET_TTL_MS = 10_000L;
-    private static volatile boolean customCombatTextEnabled = true;
+    private static volatile boolean customCombatTextEnabled = false;
     private static volatile boolean cullingEnabled = true;
     private static volatile int cullingWindowMs = 500;
     private static volatile int cullingMaxPerTarget = 6;
@@ -139,6 +139,10 @@ public class DamageNumberEST extends DamageEventSystem {
 
     public static boolean isCustomCombatTextEnabled() {
         return customCombatTextEnabled;
+    }
+
+    public static boolean isAffinityDamageGroupEnabled() {
+        return customCombatTextEnabled && renderMode != RenderMode.OFF;
     }
 
     public static void applyConfig(DamageNumberConfig config) {
@@ -204,7 +208,29 @@ public class DamageNumberEST extends DamageEventSystem {
                        Store<EntityStore> store,
                        CommandBuffer<EntityStore> commandBuffer,
                        Damage damage) {
+        if (damage == null) {
+            return;
+        }
         if (!customCombatTextEnabled) {
+            Ref<EntityStore> targetRef = chunk.getReferenceTo(index);
+            Damage.Source source = damage.getSource();
+            Ref<EntityStore> attackerRef = source instanceof Damage.EntitySource entitySource
+                    ? entitySource.getRef()
+                    : source instanceof Damage.ProjectileSource projectileSource
+                            ? projectileSource.getRef() : null;
+            double shieldDamage = safeDouble(
+                    damage.getIfPresentMetaObject(EnemyElementalShieldUtils.META_SHIELD_ABSORBED_DAMAGE));
+            boolean shieldActiveHit = Boolean.TRUE.equals(
+                    damage.getIfPresentMetaObject(EnemyElementalShieldUtils.META_SHIELD_ACTIVE_HIT));
+            String kindId = resolveKind(damage);
+            boolean skipCombatText = DamageNumberMeta.shouldSkipCombatText(damage);
+            if (!skipCombatText) {
+                applyNativeCriticalTextColor(damage);
+            }
+            EnemyAffinityHudUI.showDamage(
+                    store, attackerRef, targetRef, damage.getAmount(), kindId,
+                    (float) shieldDamage, shieldActiveHit,
+                    isAffinityDamageGroupEnabled() && !skipCombatText);
             return;
         }
         Ref<EntityStore> targetRef = chunk.getReferenceTo(index);
@@ -242,10 +268,10 @@ public class DamageNumberEST extends DamageEventSystem {
         }
 
         Damage.Source source = damage.getSource();
-        Ref<EntityStore> attackerRef = null;
-        if (source instanceof Damage.EntitySource entitySource) {
-            attackerRef = entitySource.getRef();
-        }
+        Ref<EntityStore> attackerRef = source instanceof Damage.EntitySource entitySource
+                ? entitySource.getRef()
+                : source instanceof Damage.ProjectileSource projectileSource
+                        ? projectileSource.getRef() : null;
 
         Float hitAngle = (Float) damage.getIfPresentMetaObject(Damage.HIT_ANGLE);
         Visible visible = null;
@@ -258,7 +284,8 @@ public class DamageNumberEST extends DamageEventSystem {
             debug("[DamageNumberEST] visibleComponentType is null");
         }
         String kindId = resolveKind(damage);
-        EnemyAffinityHudUI.showDamage(store, attackerRef, targetRef, damage.getAmount(), kindId, (float) shieldDamage, shieldActiveHit);
+        EnemyAffinityHudUI.showDamage(store, attackerRef, targetRef, damage.getAmount(), kindId,
+                (float) shieldDamage, shieldActiveHit, isAffinityDamageGroupEnabled());
         float displayAmount = resolveDisplayAmount(damage.getAmount(), shieldDamage, shieldActiveHit);
         if (displayAmount <= 0f) {
             debug("[DamageNumberEST] skip combat text for guarded zero display");
@@ -316,6 +343,25 @@ public class DamageNumberEST extends DamageEventSystem {
             }
             queueCombatTextComponentSwap(viewer, targetRef, uiList, kindId);
             viewer.queueUpdate(targetRef, update);
+        }
+    }
+
+    /** Native combat text colors its number from the damage-cause asset. */
+    private static void applyNativeCriticalTextColor(Damage damage) {
+        if (damage == null || !DamageNumberMeta.isCritical(damage)) {
+            return;
+        }
+        DamageCause cause = damage.getCause();
+        if (cause == null || !cause.isOrInherits(DamageCause.PHYSICAL)) {
+            return;
+        }
+        IndexedLookupTableAssetMap<String, DamageCause> assetMap = DamageCause.getAssetMap();
+        if (assetMap == null) {
+            return;
+        }
+        int criticalCauseIndex = assetMap.getIndexOrDefault("SocketReforge_Critical", -1);
+        if (criticalCauseIndex >= 0 && damage.getDamageCauseIndex() != criticalCauseIndex) {
+            damage.setDamageCauseIndex(criticalCauseIndex);
         }
     }
 
@@ -802,9 +848,6 @@ public class DamageNumberEST extends DamageEventSystem {
             if (refs.isEmpty()) {
                 addViewerRefs(refs, visible.newlyVisibleTo);
             }
-            if (refs.isEmpty()) {
-                addViewerRefs(refs, visible.previousVisibleTo);
-            }
         }
         if ((refs.isEmpty()) && fallbackRef != null && fallbackRef.isValid()) {
             refs.add(fallbackRef);
@@ -983,9 +1026,6 @@ public class DamageNumberEST extends DamageEventSystem {
         EntityViewer[] viewers = collectViewers(visible.visibleTo);
         if (viewers.length == 0) {
             viewers = collectViewers(visible.newlyVisibleTo);
-        }
-        if (viewers.length == 0) {
-            viewers = collectViewers(visible.previousVisibleTo);
         }
         if (viewers.length == 0) {
             return;
@@ -1222,9 +1262,6 @@ public class DamageNumberEST extends DamageEventSystem {
             if (viewers.length == 0) {
                 viewers = collectViewers(visible.newlyVisibleTo);
             }
-            if (viewers.length == 0) {
-                viewers = collectViewers(visible.previousVisibleTo);
-            }
             if (viewers.length > 0) {
                 return viewers;
             }
@@ -1320,7 +1357,6 @@ public class DamageNumberEST extends DamageEventSystem {
                 Ref<EntityStore> targetRef = chunk.getReferenceTo(i);
                 queueComponentsForViewers(targetRef, baseComponents, collectViewers(visible.visibleTo));
                 queueComponentsForViewers(targetRef, baseComponents, collectViewers(visible.newlyVisibleTo));
-                queueComponentsForViewers(targetRef, baseComponents, collectViewers(visible.previousVisibleTo));
             }
         });
     }

@@ -32,6 +32,7 @@ import com.hypixel.hytale.server.core.modules.entitystats.EntityStatValue;
 import com.hypixel.hytale.server.core.modules.entitystats.asset.DefaultEntityStatTypes;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 
 import irai.mod.DynamicFloatingDamageFormatter.DamageNumberMeta;
 import irai.mod.reforge.Config.SFXConfig;
@@ -45,6 +46,8 @@ import irai.mod.reforge.Lore.LoreStatusTracker;
 import irai.mod.reforge.Lore.LoreDamageUtils;
 import irai.mod.reforge.Lore.LoreProcHandler;
 import irai.mod.reforge.Lore.LoreSocketManager;
+import irai.mod.reforge.Common.CharacterPathAddonApi;
+import irai.mod.reforge.Common.CharacterPathAddonApi.Bonus;
 import irai.mod.reforge.Socket.Essence;
 import irai.mod.reforge.Socket.EssenceEffect;
 import irai.mod.reforge.Socket.ResonanceSystem;
@@ -141,22 +144,38 @@ public class SocketEffectEST extends DamageEventSystem {
                        CommandBuffer<EntityStore> commandBuffer,
                        Damage damage) {
         try {
+            if (Boolean.TRUE.equals(damage.getIfPresentMetaObject(
+                    EquipmentRefineEST.META_ATTACK_SPEED_MULTIHIT_EXTRA))) {
+                return;
+            }
+            if (LoreDamageUtils.isStatusDamage(damage)) {
+                applyNativeElementalStatusResistance(store, chunk.getReferenceTo(index), damage);
+                return;
+            }
             if (Boolean.TRUE.equals(damage.getIfPresentMetaObject(LoreDamageUtils.META_LORE_DAMAGE))) {
                 return;
             }
+            boolean elementalComponent = Boolean.TRUE.equals(damage.getIfPresentMetaObject(
+                    EquipmentRefineEST.META_SOCKET_ELEMENTAL_COMPONENT));
             float beforeDefenderSocketDamage = damage.getAmount();
             // Get target (entity receiving damage)
             Ref<EntityStore> targetRef = chunk.getReferenceTo(index);
 
             // Get damage source
             Damage.Source source = damage.getSource();
-            if (!(source instanceof Damage.EntitySource entitySource)) {
+            boolean projectileSource = source instanceof Damage.ProjectileSource;
+            Ref<EntityStore> attackerRef;
+            if (source instanceof Damage.EntitySource entitySource) {
+                attackerRef = entitySource.getRef();
+            } else if (source instanceof Damage.ProjectileSource projectileDamageSource) {
+                attackerRef = projectileDamageSource.getRef();
+            } else {
                 return;
             }
-
-            Ref<EntityStore> attackerRef = entitySource.getRef();
-            LoreProcHandler.enforceSignatureEnergyLock(store, attackerRef);
-            LoreDamageUtils.traceSignatureEnergy(store, attackerRef, targetRef, "SocketEffectEST.before");
+            if (!elementalComponent) {
+                LoreProcHandler.enforceSignatureEnergyLock(store, attackerRef);
+                LoreDamageUtils.traceSignatureEnergy(store, attackerRef, targetRef, "SocketEffectEST.before");
+            }
             Player attackerPlayer = null;
             ItemStack attackerWeapon = null;
             PlayerInventoryUtils.HeldItemContext attackerWeaponContext = null;
@@ -166,15 +185,33 @@ public class SocketEffectEST extends DamageEventSystem {
             Player attacker = store.getComponent(attackerRef, Player.getComponentType());
             attackerPlayer = attacker;
             if (attacker != null) {
-                applyFreezePenaltyIfPresent(attacker, damage);
-                attackerWeaponContext = PlayerInventoryUtils.findFirstInHotbarContext(
-                        attacker, ReforgeEquip::isWeapon);
-                ItemStack weapon = attackerWeaponContext == null ? null : attackerWeaponContext.getItemStack();
-                if (weapon != null && ReforgeEquip.isWeapon(weapon)) {
-                    attackerWeapon = weapon;
-                    attackerResonanceType = resolveResonanceType(weapon);
-                    // NOTE: attacker damage (refine + sockets) is applied in EquipmentRefineEST
-                    // to avoid multi-system write races on Damage amount.
+                if (!elementalComponent) {
+                    applyFreezePenaltyIfPresent(attacker, damage);
+                    attackerWeaponContext = PlayerInventoryUtils.findFirstInHotbarContext(
+                            attacker, ReforgeEquip::isWeapon);
+                    ItemStack weapon = attackerWeaponContext == null ? null : attackerWeaponContext.getItemStack();
+                    if (weapon != null && ReforgeEquip.isWeapon(weapon)) {
+                        attackerWeapon = weapon;
+                        attackerResonanceType = resolveResonanceType(weapon);
+                        // NOTE: attacker damage (refine + sockets) is applied in EquipmentRefineEST
+                        // to avoid multi-system write races on Damage amount.
+                    }
+                }
+            }
+
+            if (projectileSource && !elementalComponent && attackerWeapon != null
+                    && beforeDefenderSocketDamage > 0.0001f
+                    && !Boolean.TRUE.equals(damage.getIfPresentMetaObject(
+                            EquipmentRefineEST.META_SOCKET_ELEMENTAL_AFFINITY_HANDLED))) {
+                WeaponElementalDamageUtils.AffinityDamage projectileAffinity =
+                        WeaponElementalDamageUtils.calculateAffinityDamage(
+                                attackerWeapon, beforeDefenderSocketDamage, store, targetRef);
+                projectileAffinity = WeaponElementalDamageUtils.scaleAffinityDamage(projectileAffinity,
+                        1.0d + CharacterPathAddonApi.bonus(attacker, Bonus.ELEMENTAL_DAMAGE));
+                if (projectileAffinity.type() != null) {
+                    damage.putMetaObject(EquipmentRefineEST.META_SOCKET_ELEMENTAL_AFFINITY_HANDLED, Boolean.TRUE);
+                    WeaponElementalDamageUtils.applyNativeAffinityDamage(
+                            commandBuffer, targetRef, damage, projectileAffinity);
                 }
             }
 
@@ -183,7 +220,7 @@ public class SocketEffectEST extends DamageEventSystem {
             if (defenderPlayer != null) {
                 // Apply Ice Freeze effect on hit if attacker has Max Tier Ice Essence.
                 // This is independent of defender armor and is applied as a short debuff.
-                if (attacker != null) {
+                if (attacker != null && !elementalComponent) {
                     applyIceFreezeOnHit(attacker, defenderPlayer);
                 }
 
@@ -276,35 +313,42 @@ public class SocketEffectEST extends DamageEventSystem {
                     }
 
                     // Apply Fire Burn effect on hit if Fire Essence is Max Tier
-                    applyFireBurnOnHit(store, defenderPlayer, attackerRef, damage.getAmount());
-
-                    applyArmorResonanceOnHit(store, defenderPlayer, targetRef, attacker, attackerRef, armorPieces, damage);
+                    if (!elementalComponent) {
+                        applyFireBurnOnHit(store, defenderPlayer, attackerRef, damage.getAmount());
+                        applyArmorResonanceOnHit(
+                                store, defenderPlayer, targetRef, attacker, attackerRef, armorPieces, damage);
+                    }
                 }
 
-                if (blurActive && attackerRef != null && !attackerRef.equals(targetRef) && beforeDefenderSocketDamage > 0f) {
+                if (!elementalComponent && blurActive && attackerRef != null
+                        && !attackerRef.equals(targetRef) && beforeDefenderSocketDamage > 0f) {
                     applyDirectHealthLoss(store, attackerRef, beforeDefenderSocketDamage);
                 }
             }
 
-            if (attacker != null && targetRef != null && attackerWeapon != null) {
+            if (!projectileSource && !elementalComponent
+                    && attacker != null && targetRef != null && attackerWeapon != null) {
                 float beforeWeaponResonanceDamage = damage.getAmount();
-                applyWeaponResonanceOnHit(
-                        store,
-                        commandBuffer,
-                        attacker,
-                        attackerRef,
-                        defenderPlayer,
-                        targetRef,
-                        attackerWeapon,
-                        attackerWeaponContext,
-                        attackerResonanceType,
-                        damage
-                );
-                applyElementalAffinityToAddedDamage(store, targetRef, attackerWeapon, damage, beforeWeaponResonanceDamage);
+                if (!elementalComponent) {
+                    applyWeaponResonanceOnHit(
+                            store,
+                            commandBuffer,
+                            attacker,
+                            attackerRef,
+                            defenderPlayer,
+                            targetRef,
+                            attackerWeapon,
+                            attackerWeaponContext,
+                            attackerResonanceType,
+                            damage
+                    );
+                    applyElementalAffinityToAddedDamage(
+                            store, commandBuffer, targetRef, attackerWeapon, damage, beforeWeaponResonanceDamage);
+                }
             }
 
             // Log final per-hit damage after socket processing for easier balancing/debugging.
-            if (attackerPlayer != null) {
+            if (attackerPlayer != null && !elementalComponent && !projectileSource) {
                 applyWeaponLifeSteal(store, attackerRef, attackerWeapon, damage.getAmount());
 
                 if (DEBUG_DAMAGE_LOG) {
@@ -953,6 +997,7 @@ public class SocketEffectEST extends DamageEventSystem {
     }
 
     private void applyElementalAffinityToAddedDamage(Store<EntityStore> store,
+                                                     CommandBuffer<EntityStore> commandBuffer,
                                                      Ref<EntityStore> targetRef,
                                                      ItemStack weapon,
                                                      Damage damage,
@@ -966,15 +1011,10 @@ public class SocketEffectEST extends DamageEventSystem {
         }
         WeaponElementalDamageUtils.AffinityDamage affinityDamage =
                 WeaponElementalDamageUtils.calculateAffinityDamage(weapon, addedDamage, store, targetRef);
-        if (affinityDamage.elementDamagePayload() != null && !affinityDamage.elementDamagePayload().isBlank()) {
-            damage.putMetaObject(EquipmentRefineEST.META_WEAPON_ELEMENTAL_DAMAGE,
-                    WeaponElementalDamageUtils.mergeElementDamagePayload(
-                            damage.getIfPresentMetaObject(EquipmentRefineEST.META_WEAPON_ELEMENTAL_DAMAGE),
-                            affinityDamage.elementDamagePayload()));
-        }
-        if (affinityDamage.type() != null && Math.abs(affinityDamage.damageDelta()) > 0.0001f) {
-            damage.setAmount(Math.max(0f, damage.getAmount() + affinityDamage.damageDelta()));
-            markAffinityDamageKind(damage, affinityDamage.type());
+        if (affinityDamage.type() != null) {
+            damage.putMetaObject(EquipmentRefineEST.META_SOCKET_ELEMENTAL_AFFINITY_HANDLED, Boolean.TRUE);
+            WeaponElementalDamageUtils.applyNativeAffinityDamage(
+                    commandBuffer, targetRef, damage, affinityDamage);
         }
     }
 
@@ -1105,6 +1145,37 @@ public class SocketEffectEST extends DamageEventSystem {
             totalReduction += elementDamage * genericScale * (resistancePercent / 100.0d);
         }
         return Math.max(0.0d, totalReduction);
+    }
+
+    private void applyNativeElementalStatusResistance(
+            Store<EntityStore> store,
+            Ref<EntityStore> targetRef,
+            Damage damage) {
+        if (store == null || targetRef == null || damage == null || damage.getAmount() <= 0f) {
+            return;
+        }
+
+        DamageCause cause = damage.getCause();
+        if (cause == null || cause.getId() == null || !"Fire".equalsIgnoreCase(cause.getId())) {
+            return;
+        }
+
+        Player defender = store.getComponent(targetRef, Player.getComponentType());
+        if (defender != null) {
+            double resistancePercent = ArmorAffinityResistanceUtils.calculateResistancePercent(
+                    defender,
+                    getAllEquippedArmor(defender),
+                    Essence.Type.FIRE);
+            if (resistancePercent > 0.0d) {
+                damage.setAmount((float) (damage.getAmount() * Math.max(0.0d, 1.0d - resistancePercent / 100.0d)));
+            }
+            return;
+        }
+
+        double effectiveness = ElementalAffinityUtils.effectivenessMultiplier(Essence.Type.FIRE, store, targetRef);
+        if (Math.abs(effectiveness - 1.0d) > 0.0001d) {
+            damage.setAmount((float) Math.max(0.0d, damage.getAmount() * effectiveness));
+        }
     }
 
     /**
@@ -1308,12 +1379,13 @@ public class SocketEffectEST extends DamageEventSystem {
             logPlunder("Abort: target is not an NPCEntity. targetRef=" + defenderRef);
             return false;
         }
-        if (npc.getRole() == null) {
+        NPCComponent npcComponent = store.getComponent(defenderRef, NPCComponent.getComponentType());
+        if (npcComponent == null || npcComponent.getRole() == null) {
             logPlunder("Abort: NPC has no role. targetRef=" + defenderRef);
             return false;
         }
 
-        String dropListId = npc.getRole().getDropListId();
+        String dropListId = npcComponent.getRole().getDropListId();
         if (dropListId == null || dropListId.isBlank()) {
             logPlunder("Abort: NPC role has no dropListId. targetRef=" + defenderRef);
             return false;

@@ -60,6 +60,7 @@ import irai.mod.reforge.Commands.SpawnEquipChestCommand;
 import irai.mod.reforge.Commands.SpawnEquipEnemyCommand;
 import irai.mod.reforge.Commands.ToolPartsCommand;
 import irai.mod.reforge.Common.AscensionUtils;
+import irai.mod.reforge.Common.CharacterPathAddonApi;
 import irai.mod.reforge.Common.CorruptionUtils;
 import irai.mod.reforge.Common.CropEssenceDropUtils;
 import irai.mod.reforge.Common.ElementalAffinityUtils;
@@ -70,6 +71,7 @@ import irai.mod.reforge.Common.WeaponAffinityAppearanceState;
 import irai.mod.reforge.Common.WorldDroplistRepairUtils;
 import irai.mod.reforge.Common.WorldDroplistRepairUtils.WorldDroplistRepairResult;
 import irai.mod.reforge.Config.AscensionConfig;
+import irai.mod.reforge.Config.CharacterPathProgressionConfig;
 import irai.mod.reforge.Config.ConfigService;
 import irai.mod.reforge.Config.CorruptionConfig;
 import irai.mod.reforge.Config.CrossModConfig;
@@ -84,6 +86,9 @@ import irai.mod.reforge.Config.WorldRepairConfig;
 import irai.mod.reforge.Entity.Events.AscensionStatueListener;
 import irai.mod.reforge.Entity.Events.ChestWindowSocketLootEST;
 import irai.mod.reforge.Entity.Events.DamageNumberEST;
+import irai.mod.reforge.Entity.Events.DamageStackDelayEST;
+import irai.mod.reforge.Entity.Events.NativeAffinityDamageMergeEST;
+import irai.mod.reforge.Entity.Events.NativeAffinityDamageMergeCleanupEST;
 import irai.mod.reforge.Entity.Events.EnemyElementalShieldEST;
 import irai.mod.reforge.Entity.Events.EquipmentRefineEST;
 import irai.mod.reforge.Entity.Events.HatchetThrowEST;
@@ -122,17 +127,9 @@ import irai.mod.reforge.Socket.SocketManager;
 import irai.mod.reforge.Systems.SyncTasks;
 import irai.mod.reforge.UI.DamagePopupHudUI;
 import irai.mod.reforge.UI.EnemyAffinityHudUI;
-import irai.mod.reforge.UI.EquipmentStatsUI;
-import irai.mod.reforge.UI.EssenceBenchUI;
-import irai.mod.reforge.UI.LoreFeedBenchUI;
-import irai.mod.reforge.UI.LoreSocketBenchUI;
-import irai.mod.reforge.UI.RecipeCombineUI;
 import irai.mod.reforge.UI.ReforgeBenchUI;
-import irai.mod.reforge.UI.ResonantCompendiumUI;
 import irai.mod.reforge.UI.RuntimeConfigUI;
 import irai.mod.reforge.UI.SocketBenchUI;
-import irai.mod.reforge.UI.StatueConfirmationUI;
-import irai.mod.reforge.UI.ToolPartsUI;
 import irai.mod.reforge.Util.DynamicTooltipUtils;
 import irai.mod.reforge.Util.LangLoader;
 import irai.mod.reforge.Util.NameResolver;
@@ -143,10 +140,13 @@ public class ReforgePlugin extends JavaPlugin {
     private static final String HATCHET_THROW_INTERACTION_ID = "HatchetThrowUse";
 
     private final EquipmentRefineEST refineEST;
+    private final DamageStackDelayEST damageStackDelayEST;
     private final SocketEffectEST socketEffectEST;
     private final LoreEffectEST loreEffectEST;
     private final EnemyElementalShieldEST enemyElementalShieldEST;
     private final DamageNumberEST damageNumberEST;
+    private final NativeAffinityDamageMergeEST nativeAffinityDamageMergeEST;
+    private final NativeAffinityDamageMergeCleanupEST nativeAffinityDamageMergeCleanupEST;
     private final LoreKillEST loreKillEST;
     private final LorePlayerStateEST lorePlayerStateEST;
     private final SocketStatSystem socketStatSystem;
@@ -186,8 +186,9 @@ public class ReforgePlugin extends JavaPlugin {
     private final Config<ElementalAffinityConfig> elementalAffinityConfig;
     private final Config<AscensionConfig> ascensionConfig;
     private final Config<CorruptionConfig> corruptionConfig;
+    private final Config<CharacterPathProgressionConfig> characterPathProgressionConfig;
     private final ConfigService configService;
-    private boolean customCombatTextEnabled = true;
+    private boolean customCombatTextEnabled = false;
     private boolean systemsRegistered = false;
     private boolean damageNumberSystemRegistered = false;
 
@@ -195,10 +196,13 @@ public class ReforgePlugin extends JavaPlugin {
         super(init);
         instance = this;
         refineEST = new EquipmentRefineEST();
+        damageStackDelayEST = new DamageStackDelayEST();
         socketEffectEST = new SocketEffectEST();
         loreEffectEST = new LoreEffectEST();
         enemyElementalShieldEST = new EnemyElementalShieldEST();
         damageNumberEST = new DamageNumberEST();
+        nativeAffinityDamageMergeEST = new NativeAffinityDamageMergeEST();
+        nativeAffinityDamageMergeCleanupEST = new NativeAffinityDamageMergeCleanupEST();
         loreKillEST = new LoreKillEST();
         lorePlayerStateEST = new LorePlayerStateEST();
         socketStatSystem = new SocketStatSystem();
@@ -226,6 +230,7 @@ public class ReforgePlugin extends JavaPlugin {
         this.elementalAffinityConfig = this.withConfig("ElementalAffinityConfig", ElementalAffinityConfig.CODEC);
         this.ascensionConfig = this.withConfig("AscensionConfig", AscensionConfig.CODEC);
         this.corruptionConfig = this.withConfig("CorruptionConfig", CorruptionConfig.CODEC);
+        this.characterPathProgressionConfig = this.withConfig("CharacterPathProgressionConfig", CharacterPathProgressionConfig.CODEC);
 
         this.configService.register("SFXConfig", this.sfxconfig, cfg -> {
             if (reforgeEquip != null) {
@@ -273,6 +278,9 @@ public class ReforgePlugin extends JavaPlugin {
         this.configService.register("ElementalAffinityConfig", this.elementalAffinityConfig, ElementalAffinityUtils::setConfig);
         this.configService.register("AscensionConfig", this.ascensionConfig, AscensionUtils::setConfig);
         this.configService.register("CorruptionConfig", this.corruptionConfig, CorruptionUtils::setConfig);
+        this.configService.register("CharacterPathProgressionConfig", this.characterPathProgressionConfig, cfg ->
+                CharacterPathAddonApi.setBenchXpScales(
+                        cfg.getSuccessfulBenchXpScale(), cfg.getFailedBenchXpScale()));
         this.configService.register("AscensionConfig", this.ascensionConfig, AscensionUtils::setConfig);
     }
 
@@ -282,18 +290,7 @@ public class ReforgePlugin extends JavaPlugin {
         LangLoader.initialize();
         // Tooltip refresh is handled automatically by the provider approach
         DynamicTooltipUtils.init();
-        // Initialize EquipmentListUI for HyUI integration
-        SocketBenchUI.initialize();
-        EssenceBenchUI.initialize();
-        LoreSocketBenchUI.initialize();
-        LoreFeedBenchUI.initialize();
-        ReforgeBenchUI.initialize();
-        EquipmentStatsUI.initialize();
-        StatueConfirmationUI.initialize();
         EnemyAffinityHudUI.initialize();
-        ToolPartsUI.initialize();
-        RecipeCombineUI.initialize();
-        ResonantCompendiumUI.initialize();
         RuntimeConfigUI.initialize(this);
         // Initialize weapon upgrade tracker with persistence
         File dataFolder = new File(".");
@@ -369,15 +366,14 @@ public class ReforgePlugin extends JavaPlugin {
         this.getCommandRegistry().registerCommand(new ResonanceWorldScanCommand("resonanceworldscan", "Scan main world containers for resonant migrations", false));
         this.getCommandRegistry().registerCommand(new RuneDeltaDebugCommand("runedeltadebug", "Toggle Rune Delta proc debug logging", false));
         // Register ECS damage systems
+        this.getEntityStoreRegistry().registerSystem(damageStackDelayEST);
         this.getEntityStoreRegistry().registerSystem(refineEST);
         this.getEntityStoreRegistry().registerSystem(socketEffectEST);
         this.getEntityStoreRegistry().registerSystem(loreEffectEST);
         this.getEntityStoreRegistry().registerSystem(enemyElementalShieldEST);
-        if (customCombatTextEnabled) {
-            registerDamageNumberSystem();
-        } else {
-            damageNumberSystemRegistered = false;
-        }
+        registerDamageNumberSystem();
+        this.getEntityStoreRegistry().registerSystem(nativeAffinityDamageMergeEST);
+        this.getEntityStoreRegistry().registerSystem(nativeAffinityDamageMergeCleanupEST);
         this.getEntityStoreRegistry().registerSystem(loreKillEST);
         this.getEntityStoreRegistry().registerSystem(lorePlayerStateEST);
         this.getEntityStoreRegistry().registerSystem(socketStatSystem);
@@ -416,22 +412,16 @@ public class ReforgePlugin extends JavaPlugin {
     private void applyDamageNumberConfig(DamageNumberConfig cfg) {
         DamageNumbers.applyConfig(cfg);
         DamageNumberEST.applyConfig(cfg);
-        boolean useCustom = cfg == null || cfg.isUseCustomCombatText();
-        customCombatTextEnabled = useCustom;
-        DamageNumberEST.setCustomCombatTextEnabled(useCustom);
+        // Native damage-cause assets provide elemental colors. Keep our damage listener
+        // registered for the affinity HUD, while the built-in renderer draws the numbers.
+        customCombatTextEnabled = false;
+        DamageNumberEST.setCustomCombatTextEnabled(false);
+        EnemyAffinityHudUI.setLastDamageVisible(DamageNumberEST.isAffinityDamageGroupEnabled());
         if (systemsRegistered) {
-            if (useCustom) {
-                registerDamageNumberSystem();
-            } else {
-                unregisterDamageNumberSystem();
-            }
+            registerDamageNumberSystem();
         }
-        if (useCustom) {
-            disableBuiltinCombatText();
-        } else {
-            enableBuiltinCombatText();
-            DamageNumberEST.resetCombatTextComponentsForAllViewers();
-        }
+        enableBuiltinCombatText();
+        DamageNumberEST.resetCombatTextComponentsForAllViewers();
     }
 
     private void disableBuiltinCombatText() {
@@ -634,6 +624,10 @@ public class ReforgePlugin extends JavaPlugin {
 
     public CorruptionConfig getCorruptionRuntimeConfig() {
         return corruptionConfig.get();
+    }
+
+    public CharacterPathProgressionConfig getCharacterPathProgressionRuntimeConfig() {
+        return characterPathProgressionConfig.get();
     }
 
     /**

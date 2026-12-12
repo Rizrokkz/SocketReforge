@@ -78,22 +78,7 @@ public class SocketPunchBench extends SimpleInteraction {
         Player player = getPlayerFromContext(context);
         if (player == null) return;
 
-        // Prefer HyUI bench flow when available.
-        // Keeps old interaction behavior as automatic fallback.
-        if (SocketBenchUI.isAvailable()) {
-            SocketBenchUI.open(player);
-            return;
-        }
-
-        // For now, use the player's inventory since we can't easily access the bench container
-        // This interaction works with the held item
-        ItemStack heldItem = context.getHeldItem();
-        if (heldItem == null || heldItem.isEmpty()) {
-            player.getPlayerRef().sendMessage(Message.raw("Hold an equipment item to punch sockets"));
-            return;
-        }
-
-        processSocketPunch(player, heldItem, context);
+        SocketBenchUI.open(player);
     }
 
     /**

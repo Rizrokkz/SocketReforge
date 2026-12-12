@@ -8241,3 +8241,4 @@ resourceType.Wood_Tropicalwood_Greenwood_Trunk.name = Tropicalwood or Greenwood 
 resourceType.Wood_Tropicalwood_Trunk.name = Tropicalwood Log
 resourceType.Wood_Tropicalwood_Trunk.description = Tropicalwood Trees:\n• <color is="#ffffff">Bamboo</color>
 resourceType.Wood_Trunk.name = Any Tree Log
+npcRoles.SocketReforge_Rune_Adept.name = Rune Adept

@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 import org.bson.BsonDocument;
+import org.bson.BsonString;
 import org.bson.BsonValue;
 
 import com.hypixel.hytale.codec.Codec;
@@ -72,6 +73,7 @@ public class DynamicTooltipUtils {
     private static final String STATE_BASE_DESCRIPTION = "BaseDescription";
     private static final String STATE_LAST_DESCRIPTION = "LastDescription";
     private static final String STATE_LAST_NAME = "LastName";
+    private static final String STATE_LAST_LOCALE = "LastLocale";
     
     // Possible class names for DynamicTooltipsLib
     private static final String[] LIB_CLASS_NAMES = {
@@ -2933,8 +2935,10 @@ public class DynamicTooltipUtils {
             Message baseDescription;
             if (hasSimpleEnchantments && simpleEnchantmentsApply != null) {
                 baseDescription = resolveSimpleEnchantmentsBaseDescription(item, state, currentDescription, locale);
+                item = updateSimpleEnchantmentsBaseDescription(item, baseDescription);
             } else if (hasSimpleEnchantments) {
                 baseDescription = stripSocketReforgeTooltipBlocks(currentDescription);
+                item = updateSimpleEnchantmentsBaseDescription(item, baseDescription);
             } else {
                 baseDescription = cleanBaseDescription(decodeStateMessage(state, STATE_BASE_DESCRIPTION));
             }
@@ -2955,13 +2959,26 @@ public class DynamicTooltipUtils {
         Message lastDescription = decodeStateMessage(state, STATE_LAST_DESCRIPTION);
         Message baseDescription = decodeStateMessage(state, STATE_BASE_DESCRIPTION);
         Message lastName = decodeStateMessage(state, STATE_LAST_NAME);
+        String lastLocale = decodeStateString(state, STATE_LAST_LOCALE);
+        String localeToStore = locale == null || locale.isBlank() ? lastLocale : locale.trim();
+        boolean localeChanged = state != null
+                && (locale == null || locale.isBlank()
+                        || lastLocale == null || !lastLocale.equalsIgnoreCase(locale.trim()));
         if (hasSimpleEnchantments && simpleEnchantmentsApply != null) {
             baseDescription = resolveSimpleEnchantmentsBaseDescription(item, state, currentDescription, locale);
+            item = updateSimpleEnchantmentsBaseDescription(item, baseDescription);
         } else if (hasSimpleEnchantments) {
             baseDescription = stripSocketReforgeTooltipBlocks(currentDescription);
+            item = updateSimpleEnchantmentsBaseDescription(item, baseDescription);
         } else {
             if (state == null || !messagesEqual(currentDescription, lastDescription)) {
-                if (isGeneratedOrCorruptedDescription(currentDescription)) {
+                if (localeChanged) {
+                    Message stableBase = isMessageEmpty(baseDescription)
+                            ? currentDescription
+                            : baseDescription;
+                    baseDescription = cleanBaseDescription(stableBase);
+                } else if (isGeneratedOrCorruptedDescription(currentDescription)
+                        || containsPreviousNativeTooltip(currentDescription, lastDescription, baseDescription)) {
                     // Preserve foreign tooltip sections while removing our previous generated block.
                     Message sourceDescription = state == null
                             ? currentDescription
@@ -2994,14 +3011,15 @@ public class DynamicTooltipUtils {
         Message fullDescription = composeDescription(baseDescription, tooltipBlock);
         ItemStack updated = writeDisplay(item, name, fullDescription)
                 .withMetadata(NATIVE_TOOLTIP_STATE_KEY, Codec.BSON_DOCUMENT,
-                        encodeState(baseDescription, fullDescription, generatedName));
+                        encodeState(baseDescription, fullDescription, generatedName, localeToStore));
         if (hasSimpleEnchantments && simpleEnchantmentsApply != null) {
             ItemStack refreshed = applySimpleEnchantmentsTooltip(updated, simpleEnchantmentsApply);
             if (refreshed != null) {
                 ItemDisplayMetadata refreshedDisplay = refreshed.getFromMetadataOrNull(ItemDisplayMetadata.KEYED_CODEC);
                 Message refreshedDescription = refreshedDisplay == null ? null : refreshedDisplay.getDescription();
+                refreshed = updateSimpleEnchantmentsBaseDescription(refreshed, baseDescription);
                 return refreshed.withMetadata(NATIVE_TOOLTIP_STATE_KEY, Codec.BSON_DOCUMENT,
-                        encodeState(baseDescription, refreshedDescription, generatedName));
+                        encodeState(baseDescription, refreshedDescription, generatedName, localeToStore));
             }
 
             // If the optional integration cannot run, retain the latest foreign section found
@@ -3010,7 +3028,7 @@ public class DynamicTooltipUtils {
             fullDescription = composeDescription(fallbackBase, tooltipBlock);
             return writeDisplay(item, name, fullDescription)
                     .withMetadata(NATIVE_TOOLTIP_STATE_KEY, Codec.BSON_DOCUMENT,
-                            encodeState(fallbackBase, fullDescription, generatedName));
+                            encodeState(fallbackBase, fullDescription, generatedName, localeToStore));
         }
         return updated;
     }
@@ -3041,6 +3059,28 @@ public class DynamicTooltipUtils {
         Message cleaned = stripManagedTooltipBlocks(baseDescription, true);
         cleaned = stripUnavailableItemDescriptionTranslation(item, cleaned, locale);
         return isMessageEmpty(cleaned) ? getDefaultItemDescription(item, locale) : cleaned;
+    }
+
+    private static ItemStack updateSimpleEnchantmentsBaseDescription(ItemStack item, Message baseDescription) {
+        if (ItemStack.isEmpty(item)) {
+            return item;
+        }
+        BsonDocument simpleState = item.getFromMetadataOrNull(
+                SIMPLE_ENCHANTMENTS_STATE_KEY, Codec.BSON_DOCUMENT);
+        if (simpleState == null) {
+            return item;
+        }
+        BsonDocument updatedState = new BsonDocument();
+        for (Map.Entry<String, BsonValue> entry : simpleState.entrySet()) {
+            updatedState.put(entry.getKey(), entry.getValue());
+        }
+        BsonValue encodedBase = encodeMessage(baseDescription);
+        if (encodedBase == null) {
+            updatedState.remove(STATE_BASE_DESCRIPTION);
+        } else {
+            updatedState.put(STATE_BASE_DESCRIPTION, encodedBase);
+        }
+        return item.withMetadata(SIMPLE_ENCHANTMENTS_STATE_KEY, Codec.BSON_DOCUMENT, updatedState);
     }
 
     private static Message getDefaultItemDescription(ItemStack item, String locale) {
@@ -3193,6 +3233,24 @@ public class DynamicTooltipUtils {
                     changed = true;
                     continue;
                 }
+                if (removeSimpleEnchantments && isSimpleEnchantmentsTooltipBlock(child)) {
+                    changed = true;
+                    while (!children.isEmpty() && isBlankFormattingMessage(children.get(children.size() - 1))) {
+                        children.remove(children.size() - 1);
+                    }
+                    while (i + 1 < message.children.length
+                            && isBlankFormattingMessage(message.children[i + 1])) {
+                        i++;
+                    }
+                    continue;
+                }
+                if (isSocketReforgeTooltipBlock(child) && !hasFormattedMessageId(child)) {
+                    changed = true;
+                    if (!children.isEmpty() && isDescriptionSeparator(children.get(children.size() - 1))) {
+                        children.remove(children.size() - 1);
+                    }
+                    continue;
+                }
                 if (isDescriptionSeparator(child)
                         && i + 1 < message.children.length
                         && (isSocketReforgeTooltipBlock(message.children[i + 1])
@@ -3217,6 +3275,13 @@ public class DynamicTooltipUtils {
             }
         }
         return changed;
+    }
+
+    private static boolean isBlankFormattingMessage(FormattedMessage message) {
+        return message != null
+                && (message.messageId == null || message.messageId.isBlank())
+                && (message.rawText == null || message.rawText.isBlank())
+                && (message.children == null || message.children.length == 0);
     }
 
     private static boolean isDescriptionSeparator(FormattedMessage message) {
@@ -3596,12 +3661,155 @@ public class DynamicTooltipUtils {
     }
 
     private static ItemStack writeDisplay(ItemStack item, Message name, Message description) {
+        name = normalizeMessageDepth(name);
+        description = normalizeMessageDepth(description);
         if (isMessageEmpty(name) && isMessageEmpty(description)) {
             return item.withMetadata(ItemDisplayMetadata.KEYED_CODEC, null);
         }
         return item.withMetadata(
                 ItemDisplayMetadata.KEYED_CODEC,
                 new ItemDisplayMetadata(name, isMessageEmpty(description) ? null : description));
+    }
+
+    /**
+     * ItemDisplay metadata is limited to 64 nested levels. Tooltip refreshes can receive
+     * descriptions composed by other mods, so flatten deeply nested message wrappers before
+     * storing them while retaining each text segment's formatting.
+     */
+    private static final int MAX_STORED_MESSAGE_DEPTH = 16;
+
+    private static Message normalizeMessageDepth(Message message) {
+        if (isMessageEmpty(message)) {
+            return message;
+        }
+        FormattedMessage formatted = message.getFormattedMessage();
+        if (formattedMessageDepth(formatted, 1) <= MAX_STORED_MESSAGE_DEPTH) {
+            return message;
+        }
+        return new Message(compactFormattedMessage(formatted));
+    }
+
+    private static int formattedMessageDepth(FormattedMessage message, int depth) {
+        if (message == null || depth > MAX_STORED_MESSAGE_DEPTH) {
+            return depth;
+        }
+        int maxDepth = depth;
+        if (message.children != null) {
+            for (FormattedMessage child : message.children) {
+                maxDepth = Math.max(maxDepth, formattedMessageDepth(child, depth + 1));
+                if (maxDepth > MAX_STORED_MESSAGE_DEPTH) {
+                    return maxDepth;
+                }
+            }
+        }
+        if (message.messageParams != null) {
+            for (FormattedMessage parameter : message.messageParams.values()) {
+                maxDepth = Math.max(maxDepth, formattedMessageDepth(parameter, depth + 1));
+                if (maxDepth > MAX_STORED_MESSAGE_DEPTH) {
+                    return maxDepth;
+                }
+            }
+        }
+        return maxDepth;
+    }
+
+    private static FormattedMessage compactFormattedMessage(FormattedMessage source) {
+        List<FormattedMessage> flattenedChildren = new ArrayList<>();
+        if (source.children != null) {
+            for (FormattedMessage child : source.children) {
+                appendCompactFormattedLeaves(child, source, flattenedChildren);
+            }
+        }
+        return new FormattedMessage(
+                source.rawText,
+                source.messageId,
+                flattenedChildren.isEmpty() ? null : flattenedChildren.toArray(FormattedMessage[]::new),
+                source.params,
+                compactMessageParams(source.messageParams),
+                source.color,
+                source.bold,
+                source.italic,
+                source.monospace,
+                source.underlined,
+                source.strikethrough,
+                source.link,
+                source.markupEnabled,
+                source.image);
+    }
+
+    private static void appendCompactFormattedLeaves(
+            FormattedMessage source,
+            FormattedMessage inheritedFormatting,
+            List<FormattedMessage> flattenedChildren) {
+        if (source == null) {
+            return;
+        }
+        String color = source.color != null ? source.color : inheritedFormatting.color;
+        Boolean bold = source.bold != null ? source.bold : inheritedFormatting.bold;
+        Boolean italic = source.italic != null ? source.italic : inheritedFormatting.italic;
+        Boolean monospace = source.monospace != null ? source.monospace : inheritedFormatting.monospace;
+        Boolean underlined = source.underlined != null ? source.underlined : inheritedFormatting.underlined;
+        Boolean strikethrough = source.strikethrough != null
+                ? source.strikethrough
+                : inheritedFormatting.strikethrough;
+        String link = source.link != null ? source.link : inheritedFormatting.link;
+        boolean markupEnabled = source.markupEnabled || inheritedFormatting.markupEnabled;
+        FormattedMessage effectiveFormatting = new FormattedMessage(
+                null,
+                null,
+                null,
+                null,
+                null,
+                color,
+                bold,
+                italic,
+                monospace,
+                underlined,
+                strikethrough,
+                link,
+                markupEnabled,
+                null);
+
+        if ((source.rawText != null && !source.rawText.isEmpty())
+                || (source.messageId != null && !source.messageId.isBlank())
+                || source.image != null) {
+            flattenedChildren.add(new FormattedMessage(
+                    source.rawText,
+                    source.messageId,
+                    null,
+                    source.params,
+                    compactMessageParams(source.messageParams),
+                    color,
+                    bold,
+                    italic,
+                    monospace,
+                    underlined,
+                    strikethrough,
+                    link,
+                    markupEnabled,
+                    source.image));
+        }
+        if (source.children != null) {
+            for (FormattedMessage child : source.children) {
+                appendCompactFormattedLeaves(child, effectiveFormatting, flattenedChildren);
+            }
+        }
+    }
+
+    private static Map<String, FormattedMessage> compactMessageParams(
+            Map<String, FormattedMessage> messageParams) {
+        if (messageParams == null || messageParams.isEmpty()) {
+            return messageParams;
+        }
+        Map<String, FormattedMessage> compacted = new java.util.HashMap<>(messageParams.size());
+        for (Map.Entry<String, FormattedMessage> entry : messageParams.entrySet()) {
+            FormattedMessage value = entry.getValue();
+            compacted.put(entry.getKey(), value == null
+                    || formattedMessageDepth(value, 1) <= MAX_STORED_MESSAGE_DEPTH
+                    ? value
+                    : compactFormattedMessage(value));
+        }
+        return compacted;
     }
 
     private static boolean shouldReplaceNativeName(BsonDocument state, Message currentName, Message lastName, Message generatedName) {
@@ -3840,6 +4048,25 @@ public class DynamicTooltipUtils {
         return false;
     }
 
+    private static boolean containsPreviousNativeTooltip(
+            Message currentDescription, Message lastDescription, Message baseDescription) {
+        if (isMessageEmpty(currentDescription) || isMessageEmpty(lastDescription)) {
+            return false;
+        }
+        String currentText = flattenMessageText(currentDescription).stripTrailing();
+        String previousText = flattenMessageText(lastDescription);
+        String baseText = flattenMessageText(baseDescription);
+        if (currentText.isEmpty() || previousText.isEmpty()) {
+            return false;
+        }
+        String previousTooltip = previousText;
+        if (!baseText.isEmpty() && previousText.startsWith(baseText)) {
+            previousTooltip = previousText.substring(baseText.length());
+        }
+        previousTooltip = previousTooltip.strip();
+        return !previousTooltip.isEmpty() && currentText.endsWith(previousTooltip);
+    }
+
     private static boolean isGeneratedOrCorruptedDescription(Message description) {
         if (isMessageEmpty(description)) {
             return false;
@@ -3879,6 +4106,7 @@ public class DynamicTooltipUtils {
         String visibleLine = line.replaceAll("<[^>]*>", "").trim();
         return visibleLine.startsWith("Damage:")
                 || visibleLine.startsWith("Damage :")
+                || isLegacyInlineTooltipStart(visibleLine)
                 || visibleLine.startsWith("Refine Grade:")
                 || visibleLine.startsWith("Softcore Wear:")
                 || visibleLine.startsWith("Sockets:")
@@ -3894,6 +4122,15 @@ public class DynamicTooltipUtils {
                 || startsWithLocalizedTooltipLabel(visibleLine)
                 || startsWithSoftcoreWearLine(visibleLine)
                 || startsWithEssenceTier(visibleLine);
+    }
+
+    /** Matches the old unlabeled inline block (damage arrow, grade, and socket markers). */
+    private static boolean isLegacyInlineTooltipStart(String line) {
+        if (line == null || line.isBlank()) {
+            return false;
+        }
+        return line.matches("(?is)^\\d+(?:\\.\\d+)?\\s*(?:->|→)\\s*\\d+(?:\\.\\d+)?"
+                + "(?=.*\\[[A-Z0-9]+\\])(?=.*\\+\\d+(?:\\.\\d+)?\\s*%).*$");
     }
 
     private static boolean isAscensionTierTooltipLine(String line) {
@@ -4053,13 +4290,28 @@ public class DynamicTooltipUtils {
     }
 
     private static boolean startsWithEssenceTier(String line) {
+        if (line == null || line.isBlank()) {
+            return false;
+        }
         for (Essence.Type type : Essence.Type.values()) {
-            String prefix = localizeEssenceType(type, "en-US") + " T";
-            if (line.startsWith(prefix)) {
+            if (startsWithEssenceTier(line, type, LangLoader.getFallbackLanguage())) {
                 return true;
+            }
+            for (String langCode : LangLoader.getLoadedLanguages()) {
+                if (startsWithEssenceTier(line, type, langCode)) {
+                    return true;
+                }
             }
         }
         return false;
+    }
+
+    private static boolean startsWithEssenceTier(String line, Essence.Type type, String langCode) {
+        if (line == null || type == null || langCode == null || langCode.isBlank()) {
+            return false;
+        }
+        String essenceName = localizeEssenceType(type, langCode);
+        return essenceName != null && !essenceName.isBlank() && line.startsWith(essenceName + " T");
     }
 
     private static void appendCleanedLine(StringBuilder cleaned, String line) {
@@ -4245,6 +4497,11 @@ public class DynamicTooltipUtils {
     }
 
     private static BsonDocument encodeState(Message baseDescription, Message lastDescription, Message lastName) {
+        return encodeState(baseDescription, lastDescription, lastName, null);
+    }
+
+    private static BsonDocument encodeState(
+            Message baseDescription, Message lastDescription, Message lastName, String locale) {
         BsonDocument state = new BsonDocument();
         BsonValue base = encodeMessage(baseDescription);
         if (base != null) {
@@ -4258,7 +4515,18 @@ public class DynamicTooltipUtils {
         if (name != null) {
             state.put(STATE_LAST_NAME, name);
         }
+        if (locale != null && !locale.isBlank()) {
+            state.put(STATE_LAST_LOCALE, new BsonString(locale));
+        }
         return state;
+    }
+
+    private static String decodeStateString(BsonDocument state, String key) {
+        if (state == null || key == null) {
+            return null;
+        }
+        BsonValue value = state.get(key);
+        return value != null && value.isString() ? value.asString().getValue() : null;
     }
 
     private static Message decodeStateMessage(BsonDocument state, String key) {
@@ -4281,7 +4549,7 @@ public class DynamicTooltipUtils {
             return null;
         }
         try {
-            return Message.CODEC.encode(message);
+            return Message.CODEC.encode(normalizeMessageDepth(message));
         } catch (Exception e) {
             return null;
         }

@@ -64,6 +64,7 @@ import com.hypixel.hytale.server.core.modules.projectile.config.ProjectileConfig
 import com.hypixel.hytale.server.core.modules.projectile.interaction.ProjectileInteraction;
 import com.hypixel.hytale.server.npc.NPCPlugin;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.Role;
 import com.hypixel.hytale.protocol.AnimationSlot;
 import com.hypixel.hytale.protocol.Direction;
@@ -1212,102 +1213,6 @@ public final class LoreProcHandler {
         }
     }
 
-    public static void applyAbsorbed(Store<EntityStore> store,
-                                     Player self,
-                                     Ref<EntityStore> selfRef,
-                                     Ref<EntityStore> otherRef,
-                                     Damage damage,
-                                     LoreTrigger trigger,
-                                     boolean selfIsAttacker,
-                                     Set<String> usedSpirits) {
-        applyAbsorbedInternal(store, self, selfRef, otherRef, damage, trigger, selfIsAttacker, usedSpirits,
-                null, null);
-    }
-
-    public static void applyAbsorbed(Store<EntityStore> store,
-                                     Player self,
-                                     Ref<EntityStore> selfRef,
-                                     Ref<EntityStore> otherRef,
-                                     Damage damage,
-                                     LoreTrigger trigger,
-                                     boolean selfIsAttacker,
-                                     Set<String> usedSpirits,
-                                     ProcState procState) {
-        applyAbsorbedInternal(store, self, selfRef, otherRef, damage, trigger, selfIsAttacker, usedSpirits,
-                procState, null);
-    }
-
-    public static void applyAbsorbed(Store<EntityStore> store,
-                                     Player self,
-                                     Ref<EntityStore> selfRef,
-                                     Ref<EntityStore> otherRef,
-                                     Damage damage,
-                                     LoreTrigger trigger,
-                                     boolean selfIsAttacker,
-                                     Set<String> usedSpirits,
-                                     ProcState procState,
-                                     CommandBuffer<EntityStore> commandBuffer) {
-        applyAbsorbedInternal(store, self, selfRef, otherRef, damage, trigger, selfIsAttacker, usedSpirits,
-                procState, commandBuffer);
-    }
-
-    private static void applyAbsorbedInternal(Store<EntityStore> store,
-                                              Player self,
-                                              Ref<EntityStore> selfRef,
-                                              Ref<EntityStore> otherRef,
-                                              Damage damage,
-                                              LoreTrigger trigger,
-                                              boolean selfIsAttacker,
-                                              Set<String> usedSpirits,
-                                              ProcState procState,
-                                              CommandBuffer<EntityStore> commandBuffer) {
-        if (store == null || self == null || trigger == null) {
-            return;
-        }
-        UUID playerId = self.getUuid();
-        if (playerId == null) {
-            return;
-        }
-        boolean ability1Active = isAbility1Active(store, selfRef);
-        if (ability1Active) {
-            LoreDebug.logKv("absorbed.skip", "reason", "Ability1Active", "player", playerId);
-            return;
-        }
-        int maxLevel = Math.max(1, LoreSocketManager.getConfig().getMaxLevel());
-        for (String spiritId : LoreAbsorptionStore.getAbsorbed(playerId)) {
-            if (spiritId == null || spiritId.isBlank()) {
-                continue;
-            }
-            String normalized = LoreIds.normalizeSpiritId(spiritId);
-            if (usedSpirits != null && usedSpirits.contains(normalized)) {
-                continue;
-            }
-            LoreAbility ability = LoreAbilityRegistry.getAbility(spiritId);
-            if (ability == null || ability.getTrigger() != trigger) {
-                continue;
-            }
-            if (ability1Active && shouldBlockLoreDuringAbility1(ability)) {
-                LoreDebug.logKv("absorbed.skip", "reason", "Ability1Active", "effect", ability.getEffectType(),
-                        "spirit", spiritId);
-                continue;
-            }
-            if (!canAttemptEffect(store, damage, ability, maxLevel, 0, selfIsAttacker, selfRef, otherRef)) {
-                continue;
-            }
-            if (!tryProc(playerId, spiritId, ability, 0)) {
-                continue;
-            }
-            applyEffect(store, commandBuffer, damage, ability, maxLevel, 0, selfIsAttacker,
-                    selfRef, otherRef, playerId, spiritId);
-            if (procState != null) {
-                procState.triggered = true;
-            }
-            if (usedSpirits != null) {
-                usedSpirits.add(normalized);
-            }
-        }
-    }
-
     public static boolean applyLoreProcChain(Store<EntityStore> store,
                                              Player self,
                                              Ref<EntityStore> selfRef,
@@ -1347,8 +1252,6 @@ public final class LoreProcHandler {
             changed = applyLoreSocketsInternal(store, self, selfRef, otherRef, damage, data,
                     LoreTrigger.ON_LORE_PROC, selfIsAttacker, usedSpirits, null, commandBuffer);
         }
-        applyAbsorbedInternal(store, self, selfRef, otherRef, damage,
-                LoreTrigger.ON_LORE_PROC, selfIsAttacker, usedSpirits, null, commandBuffer);
         return changed;
     }
 
@@ -1374,7 +1277,8 @@ public final class LoreProcHandler {
             case DAMAGE_TARGET, APPLY_SHOCK, APPLY_SLOW, APPLY_WEAKNESS, APPLY_BLIND,
                     APPLY_ROOT, APPLY_FEAR, VORTEXSTRIKE, MULTI_HIT, CRIT_CHARGE,
                     CAUSTIC_FINALE, SHRAPNEL_FINALE, BURN_FINALE, CHARGE_ATTACK,
-                    OMNISLASH, OCTASLASH, PUMMEL, BLOOD_RUSH -> opponentRef != null;
+                    OMNISLASH, OCTASLASH, RUNE_OCTASLASH, PUMMEL, BLOOD_RUSH -> opponentRef != null;
+            case CORE_ABILITY_RUNE -> selfIsAttacker && selfRef != null;
             case DAMAGE_ATTACKER -> attackerRef != null;
             case HEAL_SELF, HEAL_SELF_OVER_TIME, HEAL_AREA, HEAL_AREA_OVER_TIME,
                     LIFESTEAL, APPLY_HASTE, APPLY_INVISIBLE, APPLY_SHIELD,
@@ -1933,7 +1837,7 @@ public final class LoreProcHandler {
                 applyOmnislash(store, attackerRef, opponentRef, perHit, canTeleport, baseResult.skipRefine, hits, radius,
                         OMNISLASH_FINAL_MULTIPLIER, safeFeedTier);
             }
-            case OCTASLASH -> applyMultiHitSingleTarget(store, attackerRef, opponentRef, selfIsAttacker, damage, amount,
+            case OCTASLASH, RUNE_OCTASLASH -> applyMultiHitSingleTarget(store, attackerRef, opponentRef, selfIsAttacker, damage, amount,
                     LoreAbility.scaleEffectValue(value, safeFeedTier),
                     resolveFeedScaledHits(OCTASLASH_BASE_HITS, OCTASLASH_MAX_HITS, safeFeedTier), 0.12d, 0.55d,
                     OMNISLASH_SLASH_PARTICLE_IDS, OCTASLASH_FINAL_MULTIPLIER, OCTASLASH_RAMP_PER_HIT,
@@ -4091,11 +3995,6 @@ public final class LoreProcHandler {
             return false;
         }
         boolean changed = LoreSocketManager.addProcXp(data, proc.socketIndex);
-        LoreSocketData.LoreSocket socket = data.getSocket(proc.socketIndex);
-        if (socket != null && socket.getLevel() >= maxLevel) {
-            absorbSpirit(self, socket);
-            changed = true;
-        }
         return changed;
     }
 
@@ -5070,8 +4969,11 @@ public final class LoreProcHandler {
             if (pair == null || pair.first() == null) {
                 return null;
             }
-            if (pair.second() instanceof NPCEntity npc && ownerId != null) {
-                npc.addReservation(ownerId);
+            if (pair.second() instanceof NPCEntity && ownerId != null) {
+                NPCComponent npc = store.getComponent(pair.first(), NPCComponent.getComponentType());
+                if (npc != null) {
+                    npc.addReservation(ownerId);
+                }
             }
             return pair.first();
         } catch (Throwable ignored) {
@@ -5128,25 +5030,6 @@ public final class LoreProcHandler {
         if (summons.isEmpty()) {
             WOLF_SUMMONS.remove(key, summons);
         }
-    }
-
-    private static void absorbSpirit(Player player, LoreSocketData.LoreSocket socket) {
-        if (player == null || socket == null) {
-            return;
-        }
-        String spiritId = socket.getSpiritId();
-        if (spiritId == null || spiritId.isBlank()) {
-            return;
-        }
-        LoreAbsorptionStore.addAbsorbed(player.getUuid(), spiritId);
-        socket.setGemItemId("");
-        socket.setColor("");
-        socket.setSpiritId("");
-        socket.setEffectOverride("");
-        socket.setLevel(0);
-        socket.setXp(0);
-        socket.setFeedTier(0);
-        socket.setLocked(false);
     }
 
     private static LoreAbility applyEffectOverride(LoreAbility ability, String overrideRaw) {
@@ -5260,7 +5143,7 @@ public final class LoreProcHandler {
             return keys;
         }
         try {
-            NPCEntity npc = store.getComponent(targetRef, NPCEntity.getComponentType());
+            NPCComponent npc = store.getComponent(targetRef, NPCComponent.getComponentType());
             if (npc == null) {
                 return keys;
             }
@@ -5879,6 +5762,16 @@ public final class LoreProcHandler {
         }
     }
 
+    private static DamageCause resolveNativeStatusDamageCause(String causeId, DamageCause fallback) {
+        if (causeId == null || causeId.isBlank() || DamageCause.getAssetMap() == null) return fallback;
+        try {
+            DamageCause cause = DamageCause.getAssetMap().getAsset(causeId);
+            return cause == null ? fallback : cause;
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
+
     private static boolean applyBleedOverTime(Store<EntityStore> store,
                                               Ref<EntityStore> sourceRef,
                                               Ref<EntityStore> targetRef,
@@ -6051,8 +5944,8 @@ public final class LoreProcHandler {
         if (System.currentTimeMillis() > expectedUntil) {
             return;
         }
-        LoreDamageUtils.applyLoreDamage(store, sourceRef, targetRef, perTick, true,
-                irai.mod.reforge.Util.DamageNumberFormatter.DamageKind.BLEED, feedTier);
+        LoreDamageUtils.applyStatusDamage(store, sourceRef, targetRef, perTick,
+                DamageCause.PHYSICAL, irai.mod.reforge.Util.DamageNumberFormatter.DamageKind.BLEED);
         LoreVisuals.spawnBleedParticles(store, sourceRef, targetRef, BLEED_PARTICLE_IDS);
         spawnHitParticle(store, sourceRef, targetRef, BLEED_PARTICLE_IDS);
     }
@@ -6163,8 +6056,9 @@ public final class LoreProcHandler {
         if (System.currentTimeMillis() > expectedUntil) {
             return;
         }
-        LoreDamageUtils.applyLoreDamage(store, sourceRef, targetRef, perTick, true,
-                irai.mod.reforge.Util.DamageNumberFormatter.DamageKind.BURN, feedTier);
+        LoreDamageUtils.applyStatusDamage(store, sourceRef, targetRef, perTick,
+                resolveNativeStatusDamageCause("Fire", DamageCause.PHYSICAL),
+                irai.mod.reforge.Util.DamageNumberFormatter.DamageKind.BURN);
     }
 
     private static boolean applyPoisonOverTime(Store<EntityStore> store,
@@ -6281,8 +6175,9 @@ public final class LoreProcHandler {
         if (System.currentTimeMillis() > expectedUntil) {
             return;
         }
-        LoreDamageUtils.applyLoreDamage(store, sourceRef, targetRef, perTick, true,
-                irai.mod.reforge.Util.DamageNumberFormatter.DamageKind.POISON, true, feedTier);
+        LoreDamageUtils.applyStatusDamage(store, sourceRef, targetRef, perTick,
+                resolveNativeStatusDamageCause("Poison", DamageCause.PHYSICAL),
+                irai.mod.reforge.Util.DamageNumberFormatter.DamageKind.POISON);
         DamageNumberEST.queueCombatTextDirect(store, targetRef, perTick,
                 irai.mod.reforge.Util.DamageNumberFormatter.DamageKind.POISON);
     }
@@ -6523,7 +6418,8 @@ public final class LoreProcHandler {
         if (System.currentTimeMillis() > expectedUntil) {
             return;
         }
-        LoreDamageUtils.applyLoreDamage(store, sourceRef, targetRef, perTick, true, feedTier);
+        LoreDamageUtils.applyStatusDamage(store, sourceRef, targetRef, perTick,
+                DamageCause.PHYSICAL, irai.mod.reforge.Util.DamageNumberFormatter.DamageKind.FLAT);
         if (sourceRef != null && isEntityAlive(store, sourceRef)) {
             LoreDamageUtils.applyHeal(store, sourceRef, perTick);
         }
@@ -6894,12 +6790,6 @@ public final class LoreProcHandler {
         LoreEffectType finaleType = resolveFinaleEffectType(markMap);
         if (finaleType == null) {
             return false;
-        }
-        for (String spiritId : LoreAbsorptionStore.getAbsorbed(playerId)) {
-            LoreAbility ability = LoreAbilityRegistry.getAbility(spiritId);
-            if (ability != null && ability.getEffectType() == finaleType) {
-                return true;
-            }
         }
         Ref<EntityStore> playerRef = resolvePlayerRefByUuid(store, playerId);
         Player player = resolvePlayerFromRef(store, playerRef);

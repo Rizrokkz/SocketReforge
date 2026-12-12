@@ -11,7 +11,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.Role;
 
 import irai.mod.reforge.Config.ElementalAffinityConfig;
@@ -63,17 +63,17 @@ public final class ElementalAffinityUtils {
     }
 
     public static Essence.Type resolveTargetAffinity(Store<EntityStore> store, Ref<EntityStore> targetRef) {
-        if (store == null || targetRef == null || NPCEntity.getComponentType() == null) {
+        if (store == null || targetRef == null || NPCComponent.getComponentType() == null) {
             return null;
         }
-        NPCEntity npc = store.getComponent(targetRef, NPCEntity.getComponentType());
+        NPCComponent npc = store.getComponent(targetRef, NPCComponent.getComponentType());
         if (npc == null) {
             return null;
         }
         return resolveNpcAffinity(npc);
     }
 
-    public static Essence.Type resolveNpcAffinity(NPCEntity npc) {
+    public static Essence.Type resolveNpcAffinity(NPCComponent npc) {
         if (!enabled || npc == null) {
             return null;
         }
@@ -83,10 +83,10 @@ public final class ElementalAffinityUtils {
     }
 
     public static double effectivenessMultiplier(Essence.Type attackType, Store<EntityStore> store, Ref<EntityStore> targetRef) {
-        if (!enabled || attackType == null || store == null || targetRef == null || NPCEntity.getComponentType() == null) {
+        if (!enabled || attackType == null || store == null || targetRef == null || NPCComponent.getComponentType() == null) {
             return DEFAULT_NEUTRAL_MULTIPLIER;
         }
-        NPCEntity npc = store.getComponent(targetRef, NPCEntity.getComponentType());
+        NPCComponent npc = store.getComponent(targetRef, NPCComponent.getComponentType());
         if (npc == null) {
             return DEFAULT_NEUTRAL_MULTIPLIER;
         }
@@ -113,10 +113,10 @@ public final class ElementalAffinityUtils {
     }
 
     public static ElementShieldProfile elementShieldProfile(Store<EntityStore> store, Ref<EntityStore> targetRef) {
-        if (!enabled || store == null || targetRef == null || NPCEntity.getComponentType() == null) {
+        if (!enabled || store == null || targetRef == null || NPCComponent.getComponentType() == null) {
             return null;
         }
-        NPCEntity npc = store.getComponent(targetRef, NPCEntity.getComponentType());
+        NPCComponent npc = store.getComponent(targetRef, NPCComponent.getComponentType());
         if (npc == null) {
             return null;
         }
@@ -171,7 +171,7 @@ public final class ElementalAffinityUtils {
         };
     }
 
-    private static TargetDescriptor describe(NPCEntity npc) {
+    private static TargetDescriptor describe(NPCComponent npc) {
         Role role = npc.getRole();
         List<String> exactIds = new ArrayList<>();
         addExact(exactIds, npc.getRoleName());

@@ -1,5 +1,6 @@
 package irai.mod.reforge.Entity.Events;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -16,12 +17,11 @@ import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathSystems;
 import com.hypixel.hytale.server.core.universe.world.WorldMapTracker;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.Role;
 
 import irai.mod.reforge.Common.PlayerInventoryUtils;
 import irai.mod.reforge.Util.DynamicTooltipUtils;
-import irai.mod.reforge.Lore.LoreAbsorptionStore;
 import irai.mod.reforge.Lore.LoreAbility;
 import irai.mod.reforge.Lore.LoreAbilityRegistry;
 import irai.mod.reforge.Lore.LoreEffectType;
@@ -37,6 +37,8 @@ import irai.mod.reforge.Lore.LoreTrigger;
  */
 @SuppressWarnings("removal")
 public final class LoreKillEST extends DeathSystems.OnDeathSystem {
+    private record SpiritAssignmentResult(boolean changed, boolean assigned) {}
+
     private static final LoreEffectType[] EFFECT_TIER_1 = new LoreEffectType[] {
             LoreEffectType.HEAL_SELF,
             LoreEffectType.HEAL_DEFENDER,
@@ -119,13 +121,16 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
 
         String descriptor = resolveSpiritDescriptor(store, ref, deathComponent);
         String npcRoleId = resolveNpcRoleId(store, ref);
-        WorldMapTracker tracker = attacker.getWorldMapTracker();
+        var playerRef = attacker.getPlayerRef();
+        WorldMapTracker tracker = playerRef == null ? null : playerRef.getWorldMapTracker();
         WorldMapTracker.ZoneDiscoveryInfo zoneInfo = tracker == null ? null : tracker.getCurrentZone();
         String zoneName = zoneInfo == null ? null : zoneInfo.zoneName();
         String regionName = zoneInfo == null ? null : zoneInfo.regionName();
         String biomeName = tracker == null ? null : tracker.getCurrentBiomeName();
-        boolean changed = assignSpirits(attacker, data, descriptor, npcRoleId, zoneName, regionName, biomeName);
-        boolean firstKill = changed;
+        SpiritAssignmentResult assignment = assignSpirits(
+                attacker, data, descriptor, npcRoleId, zoneName, regionName, biomeName);
+        boolean changed = assignment.changed();
+        boolean firstKill = assignment.assigned();
 
         Set<String> used = new HashSet<>();
         LoreProcHandler.ProcState procState = new LoreProcHandler.ProcState();
@@ -135,13 +140,6 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
         }
         changed |= LoreProcHandler.applyLoreSockets(store, attacker, attackerRef, ref,
                 null, data, LoreTrigger.ON_KILL, true, used, procState, commandBuffer);
-        if (firstKill) {
-            LoreProcHandler.applyAbsorbed(store, attacker, attackerRef, ref,
-                    null, LoreTrigger.ON_FIRST_KILL, true, used, procState, commandBuffer);
-        }
-        LoreProcHandler.applyAbsorbed(store, attacker, attackerRef, ref,
-                null, LoreTrigger.ON_KILL, true, used, procState, commandBuffer);
-
         if (procState.hasTriggered()) {
             changed |= LoreProcHandler.applyLoreProcChain(store, attacker, attackerRef, ref,
                     null, data, true, used, commandBuffer);
@@ -154,15 +152,15 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
         }
     }
 
-    private boolean assignSpirits(Player attacker,
-                                  LoreSocketData data,
-                                  String descriptor,
-                                  String npcRoleId,
-                                  String zoneName,
-                                  String regionName,
-                                  String biomeName) {
+    private SpiritAssignmentResult assignSpirits(Player attacker,
+                                                  LoreSocketData data,
+                                                  String descriptor,
+                                                  String npcRoleId,
+                                                  String zoneName,
+                                                  String regionName,
+                                                  String biomeName) {
         if (attacker == null || data == null) {
-            return false;
+            return new SpiritAssignmentResult(false, false);
         }
         boolean changed = false;
         String npcSpiritId = npcRoleId == null || npcRoleId.isBlank() ? null : npcRoleId.trim();
@@ -204,18 +202,15 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
             }
 
             if (!assignedThisKill) {
-                String spiritId;
-                if (npcSpiritId != null && !npcSpiritId.isBlank()) {
-                    if (npcAssignedColor != null && !npcAssignedColor.isBlank()
-                            && color != null && !color.isBlank()
-                            && !npcAssignedColor.equalsIgnoreCase(color)) {
-                        continue;
-                    }
+                String spiritId = null;
+                if (npcSpiritId != null && !npcSpiritId.isBlank()
+                        && (npcAssignedColor == null || npcAssignedColor.isBlank()
+                        || npcAssignedColor.equalsIgnoreCase(color))) {
                     spiritId = npcSpiritId;
-                } else {
-                spiritId = pickSpiritForKill(descriptor, color, zoneName, regionName, biomeName);
-            }
-                spiritId = ensureUniqueSpirit(attacker, spiritId, color, descriptor, zoneName, regionName, biomeName, i);
+                }
+                if (spiritId == null) {
+                    spiritId = pickSpiritForKill(descriptor, color, zoneName, regionName, biomeName);
+                }
                 if (spiritId == null || spiritId.isBlank()) {
                     continue;
                 }
@@ -240,7 +235,7 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
                 changed = true;
             }
         }
-        return changed;
+        return new SpiritAssignmentResult(changed, assignedThisKill);
     }
 
     private String pickSpiritForKill(String descriptor,
@@ -263,16 +258,34 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
                     || assignedColor.equalsIgnoreCase(gemColor)) {
                 return candidate;
             }
+        }
+        // A role name that cannot be resolved to a spawnable spirit is only a
+        // descriptor, not a spirit ID. Choose from the gem's compatible pool
+        // instead of assigning the raw role name and guessing its color.
+        List<String> allowed = LoreGemRegistry.getAllowedSpirits(gemColor, zoneName, regionName, biomeName);
+        if (allowed == null || allowed.isEmpty()) {
             return null;
         }
-        String fallback = trimmed;
-        String assignedColor = LoreGemRegistry.resolveSpiritColor(fallback);
-        if (gemColor == null || gemColor.isBlank()
-                || assignedColor == null || assignedColor.isBlank()
-                || assignedColor.equalsIgnoreCase(gemColor)) {
-            return fallback;
+        ArrayList<String> compatible = new ArrayList<>();
+        for (String poolSpirit : allowed) {
+            if (poolSpirit == null || poolSpirit.isBlank()) {
+                continue;
+            }
+            String assignedColor = LoreGemRegistry.getSpiritAssignedColor(poolSpirit);
+            if (assignedColor == null || assignedColor.isBlank()) {
+                assignedColor = LoreGemRegistry.resolveSpiritColor(poolSpirit);
+            }
+            if (gemColor == null || gemColor.isBlank()
+                    || assignedColor == null || assignedColor.isBlank()
+                    || assignedColor.equalsIgnoreCase(gemColor)) {
+                compatible.add(poolSpirit);
+            }
         }
-        return null;
+        if (compatible.isEmpty()) {
+            return null;
+        }
+        String seed = (trimmed + ":" + gemColor + ":" + zoneName + ":" + regionName + ":" + biomeName);
+        return compatible.get(Math.floorMod(seed.hashCode(), compatible.size()));
     }
 
     private String resolveNpcRoleId(Store<EntityStore> store, Ref<EntityStore> targetRef) {
@@ -280,7 +293,7 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
             return null;
         }
         try {
-            NPCEntity npc = store.getComponent(targetRef, NPCEntity.getComponentType());
+            NPCComponent npc = store.getComponent(targetRef, NPCComponent.getComponentType());
             if (npc == null) {
                 return null;
             }
@@ -294,13 +307,9 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
                     role == null ? "" : safeString(role.getLabel()),
                     role == null ? "" : safeString(role.getDropListId())
             };
-            String firstFallback = null;
             for (String candidate : candidates) {
                 if (candidate == null || candidate.isBlank()) {
                     continue;
-                }
-                if (firstFallback == null) {
-                    firstFallback = candidate.trim();
                 }
                 String resolved = LoreGemRegistry.resolveSpawnableSpiritId(candidate);
                 if (resolved != null && !resolved.isBlank()) {
@@ -309,9 +318,6 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
                 if (LoreGemRegistry.isSpawnableSpirit(candidate)) {
                     return candidate.trim();
                 }
-            }
-            if (firstFallback != null && !firstFallback.isBlank()) {
-                return firstFallback;
             }
         } catch (Throwable ignored) {
             // Best effort.
@@ -323,35 +329,6 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
         return value == null ? "" : value;
     }
 
-    private String ensureUniqueSpirit(Player attacker,
-                                      String spiritId,
-                                      String color,
-                                      String descriptor,
-                                      String zoneName,
-                                      String regionName,
-                                      String biomeName,
-                                      int slotIndex) {
-        if (attacker == null || spiritId == null || spiritId.isBlank()) {
-            return spiritId;
-        }
-        if (!LoreAbsorptionStore.isAbsorbed(attacker.getUuid(), spiritId)) {
-            return spiritId;
-        }
-
-        List<String> pool = LoreGemRegistry.getAllowedSpirits(color, null, null, null);
-        for (String candidate : pool) {
-            if (!LoreAbsorptionStore.isAbsorbed(attacker.getUuid(), candidate)) {
-                return candidate;
-            }
-        }
-
-        if (descriptor == null || descriptor.isBlank()) {
-            return spiritId;
-        }
-        String suffix = Integer.toHexString(Math.abs((descriptor + slotIndex).hashCode()));
-        return spiritId + "_" + suffix;
-    }
-
     private String resolveSpiritDescriptor(Store<EntityStore> store,
                                            Ref<EntityStore> targetRef,
                                            DeathComponent deathComponent) {
@@ -359,7 +336,7 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
             return "unknown";
         }
         try {
-            NPCEntity npc = store.getComponent(targetRef, NPCEntity.getComponentType());
+            NPCComponent npc = store.getComponent(targetRef, NPCComponent.getComponentType());
             if (npc != null) {
                 Role role = npc.getRole();
                 if (role != null) {
@@ -492,7 +469,7 @@ public final class LoreKillEST extends DeathSystems.OnDeathSystem {
             case APPLY_BURN, APPLY_SHOCK, APPLY_FREEZE, APPLY_ROOT -> EFFECT_TIER_4;
             case APPLY_STUN, APPLY_FEAR, DOUBLE_CAST, MULTI_HIT, CRIT_CHARGE, BERSERK,
                     SUMMON_WOLF_PACK, CHARGE_ATTACK, OMNISLASH, OCTASLASH, VORTEXSTRIKE, PUMMEL, BLOOD_RUSH,
-                    CAUSTIC_FINALE, SHRAPNEL_FINALE, BURN_FINALE -> EFFECT_TIER_5;
+                    RUNE_OCTASLASH, CORE_ABILITY_RUNE, CAUSTIC_FINALE, SHRAPNEL_FINALE, BURN_FINALE -> EFFECT_TIER_5;
         };
     }
 

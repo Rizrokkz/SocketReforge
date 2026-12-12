@@ -13,7 +13,7 @@ import com.hypixel.hytale.server.core.permissions.HytalePermissions;
 import irai.mod.reforge.UI.SocketBenchUI;
 
 /**
- * OP-only command to open the socket punch HyUI page.
+ * OP-only command to open the socket punch bench.
  */
 public class SocketPunchCommand extends CommandBase {
 
@@ -31,10 +31,6 @@ public class SocketPunchCommand extends CommandBase {
         }
         if (!CommandUtils.isOperator(player)) {
             context.sendMessage(Message.raw("OP only command."));
-            return;
-        }
-        if (!SocketBenchUI.isAvailable()) {
-            context.sendMessage(Message.raw("Socket bench UI is unavailable (HyUI missing)."));
             return;
         }
         SocketBenchUI.open(player);

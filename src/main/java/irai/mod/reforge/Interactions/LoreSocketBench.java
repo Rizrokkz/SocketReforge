@@ -39,12 +39,7 @@ public class LoreSocketBench extends SimpleInteraction {
             return;
         }
 
-        if (LoreSocketBenchUI.isAvailable()) {
-            LoreSocketBenchUI.open(player);
-            return;
-        }
-
-        player.getPlayerRef().sendMessage(Message.raw("<color=#FF5555>" + LangLoader.getUITranslation(player, "ui.lore_socket.hyui_missing")));
+        LoreSocketBenchUI.open(player);
     }
 
     /**

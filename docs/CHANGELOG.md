@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ---
 
+## [1.4.6 Update 8]
+
+### Added
+- **Forgified addon** - Split the passive skill tree into an optional addon with a player view, in-game editor, class-focused starter tree, and statue interaction.
+- **Native Custom UI** - Removed the HyUI dependency and replaced its HTML screens with native interfaces for benches, the compendium, runtime configuration, and equipment tools.
+
+### Changed
+- **Lore and combat systems** - Synced lore absorption and damage calculations, added native elemental damage colors, and updated the affinity HUD.
+- **Bench presentation** - Shared the Forgified tooltip style across custom pages and improved socket previews, weapon-class labels, and refinement displays.
+- **Localization** - Synced the updated language files.
+
+### Fixed
+- **Lore and damage processing** - Improved lore state handling and deferred damage updates to avoid unsafe in-combat component writes.
+- **UI compatibility** - Fixed foreign item tooltip handling and bench layout issues.
+
 ## [1.4.5-hotfix.2] - 2026-10-23
 
 ### Added

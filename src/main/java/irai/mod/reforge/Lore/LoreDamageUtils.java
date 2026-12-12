@@ -39,6 +39,12 @@ public final class LoreDamageUtils {
     public static final MetaKey<Boolean> META_LORE_DAMAGE =
             Damage.META_REGISTRY.registerMetaObject(d -> Boolean.FALSE, false,
                     "socketreforge:lore_damage", Codec.BOOLEAN);
+    public static final MetaKey<Boolean> META_APPLY_EQUIPMENT_DAMAGE_BONUSES =
+            Damage.META_REGISTRY.registerMetaObject(d -> Boolean.FALSE, false,
+                    "socketreforge:lore_equipment_damage_bonuses", Codec.BOOLEAN);
+    public static final MetaKey<Boolean> META_STATUS_DAMAGE =
+            Damage.META_REGISTRY.registerMetaObject(d -> Boolean.FALSE, false,
+                    "socketreforge:status_effect_damage", Codec.BOOLEAN);
     private static final boolean DEBUG_SIGNATURE_ENERGY = Boolean.parseBoolean(
             System.getProperty("socketreforge.debug.signatureEnergy", "false"));
     private static final boolean DEBUG_SIGNATURE_ENERGY_STACK = Boolean.parseBoolean(
@@ -101,6 +107,55 @@ public final class LoreDamageUtils {
                                        DamageNumberFormatter.DamageKind kind,
                                        int feedTier) {
         applyCombatDamage(store, sourceRef, targetRef, rawDamage, skipRefine, true, true, feedTier, kind, false);
+    }
+
+    /** Applies a lore weapon hit that should receive the shared weapon equipment bonuses. */
+    public static void applyLoreWeaponAbilityDamage(Store<EntityStore> store,
+                                                    Ref<EntityStore> sourceRef,
+                                                    Ref<EntityStore> targetRef,
+                                                    float rawDamage,
+                                                    int feedTier) {
+        applyCombatDamage(store, sourceRef, targetRef, rawDamage, false, true, true,
+                feedTier, null, false);
+    }
+
+    public static void applyStatusDamage(Store<EntityStore> store,
+                                         Ref<EntityStore> sourceRef,
+                                         Ref<EntityStore> targetRef,
+                                         float rawDamage,
+                                         DamageCause cause,
+                                         DamageNumberFormatter.DamageKind kind) {
+        applyStatusDamage(store, sourceRef, targetRef, rawDamage, cause, kind, false);
+    }
+
+    public static void applyStatusDamage(Store<EntityStore> store,
+                                         Ref<EntityStore> sourceRef,
+                                         Ref<EntityStore> targetRef,
+                                         float rawDamage,
+                                         DamageCause cause,
+                                         DamageNumberFormatter.DamageKind kind,
+                                         boolean critical) {
+        if (store == null || targetRef == null || rawDamage <= 0.0f || !Float.isFinite(rawDamage)) return;
+        Damage.Source source = sourceRef != null && sourceRef.isValid()
+                ? new Damage.EntitySource(sourceRef) : Damage.NULL_SOURCE;
+        Damage damage = new Damage(source, cause == null ? DamageCause.PHYSICAL : cause, rawDamage);
+        damage.putMetaObject(META_STATUS_DAMAGE, Boolean.TRUE);
+        damage.putMetaObject(EquipmentRefineEST.META_SKIP_REFORGE, Boolean.TRUE);
+        if (kind != null && kind != DamageNumberFormatter.DamageKind.FLAT) {
+            DamageNumberMeta.markKind(damage, kind);
+        }
+        if (critical) DamageNumberMeta.markCritical(damage);
+        DamageNumberMeta.markSkipCombatText(damage);
+        try {
+            store.invoke(targetRef, damage);
+        } catch (Throwable ignored) {
+            // A stale target or shutting-down world should not break a status scheduler.
+        }
+    }
+
+    public static boolean isStatusDamage(Damage damage) {
+        return damage != null && (Boolean.TRUE.equals(damage.getIfPresentMetaObject(META_STATUS_DAMAGE))
+                || damage.getSource() instanceof Damage.EntityEffectSource);
     }
 
     public static void applyLoreDamage(Store<EntityStore> store,
@@ -421,6 +476,9 @@ public final class LoreDamageUtils {
             Damage damage = new Damage(source, DamageCause.PHYSICAL, rawDamage);
             if (isLoreDamage) {
                 damage.putMetaObject(META_LORE_DAMAGE, Boolean.TRUE);
+                if (!skipRefine) {
+                    damage.putMetaObject(META_APPLY_EQUIPMENT_DAMAGE_BONUSES, Boolean.TRUE);
+                }
             }
             if (skipRefine) {
                 damage.putMetaObject(EquipmentRefineEST.META_SKIP_REFORGE, Boolean.TRUE);

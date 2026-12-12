@@ -30,6 +30,7 @@ import com.hypixel.hytale.server.core.universe.Universe;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.Role;
 import com.hypixel.hytale.server.npc.systems.NPCDamageSystems;
 
@@ -112,12 +113,13 @@ public final class NPCLootSocketDropEST extends DeathSystems.OnDeathSystem {
         if (npc == null) {
             return;
         }
-        Role role = npc.getRole();
+        NPCComponent npcComponent = commandBuffer.getComponent(ref, NPCComponent.getComponentType());
+        Role role = npcComponent == null ? null : npcComponent.getRole();
         if (role == null) {
             return;
         }
 
-        List<ItemStack> drops = collectDrops(npc, role);
+        List<ItemStack> drops = collectDrops(npc, npcComponent, role);
         if (drops.isEmpty()) {
             return;
         }
@@ -156,7 +158,7 @@ public final class NPCLootSocketDropEST extends DeathSystems.OnDeathSystem {
         deathComponent.setItemsLossMode(DeathConfig.ItemsLossMode.NONE);
     }
 
-    private static List<ItemStack> collectDrops(NPCEntity npc, Role role) {
+    private static List<ItemStack> collectDrops(NPCEntity npc, NPCComponent npcComponent, Role role) {
         List<ItemStack> drops = new ArrayList<>();
 
         if (role.isPickupDropOnDeath()) {
@@ -181,15 +183,15 @@ public final class NPCLootSocketDropEST extends DeathSystems.OnDeathSystem {
             drops.addAll(rolledDrops);
         }
 
-        LootInjectionUtils.injectByRules(drops, matchingNpcRules(npcInjectedDropRules, npc, role));
+        LootInjectionUtils.injectByRules(drops, matchingNpcRules(npcInjectedDropRules, npc, npcComponent, role));
         if (isAquaticRole(role)) {
-            LootInjectionUtils.injectByRules(drops, matchingNpcRules(npcWaterEssenceRules, npc, role));
+            LootInjectionUtils.injectByRules(drops, matchingNpcRules(npcWaterEssenceRules, npc, npcComponent, role));
         }
         if (isFlyingRole(role)) {
-            LootInjectionUtils.injectByRules(drops, matchingNpcRules(npcLightningEssenceRules, npc, role));
+            LootInjectionUtils.injectByRules(drops, matchingNpcRules(npcLightningEssenceRules, npc, npcComponent, role));
         }
         if (isVoidSpawnRole(role)) {
-            LootInjectionUtils.injectByRules(drops, matchingNpcRules(npcVoidGhastlyRules, npc, role));
+            LootInjectionUtils.injectByRules(drops, matchingNpcRules(npcVoidGhastlyRules, npc, npcComponent, role));
         }
         return drops;
     }
@@ -235,6 +237,7 @@ public final class NPCLootSocketDropEST extends DeathSystems.OnDeathSystem {
     private static List<LootInjectionUtils.LootInjectionRule> matchingNpcRules(
             List<LootInjectionUtils.LootInjectionRule> rules,
             NPCEntity npc,
+            NPCComponent npcComponent,
             Role role) {
         if (rules == null || rules.isEmpty()) {
             return List.of();
@@ -245,14 +248,14 @@ public final class NPCLootSocketDropEST extends DeathSystems.OnDeathSystem {
                 continue;
             }
             String targetId = rule.targetId();
-            if (targetId == null || targetId.isBlank() || "*".equals(targetId.trim()) || npcTargetMatches(targetId, npc, role)) {
+            if (targetId == null || targetId.isBlank() || "*".equals(targetId.trim()) || npcTargetMatches(targetId, npcComponent, role)) {
                 matched.add(rule);
             }
         }
         return matched.isEmpty() ? List.of() : matched;
     }
 
-    private static boolean npcTargetMatches(String targetId, NPCEntity npc, Role role) {
+    private static boolean npcTargetMatches(String targetId, NPCComponent npc, Role role) {
         if (targetId == null || targetId.isBlank()) {
             return true;
         }
@@ -261,6 +264,7 @@ public final class NPCLootSocketDropEST extends DeathSystems.OnDeathSystem {
             return true;
         }
         return matchesNpcField(normalizedTarget, npc == null ? null : npc.getRoleName())
+                || matchesNpcField(normalizedTarget, npc == null ? null : npc.getNPCTypeId())
                 || matchesNpcField(normalizedTarget, role == null ? null : role.getRoleName())
                 || matchesNpcField(normalizedTarget, role == null ? null : role.getNameTranslationKey())
                 || matchesNpcField(normalizedTarget, role == null ? null : role.getAppearanceName())

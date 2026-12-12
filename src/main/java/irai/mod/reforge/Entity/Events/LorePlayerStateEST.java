@@ -32,6 +32,7 @@ import com.hypixel.hytale.server.core.modules.entitystats.EntityStatValue;
 import com.hypixel.hytale.server.core.modules.entitystats.asset.DefaultEntityStatTypes;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.Role;
 
 import irai.mod.reforge.Common.PlayerInventoryUtils;
@@ -238,9 +239,6 @@ public final class LorePlayerStateEST extends EntityTickingSystem<EntityStore> {
             }
         }
 
-        LoreProcHandler.applyAbsorbed(store, player, playerRef, null,
-                null, trigger, true, used, procState);
-
         if (procState.hasTriggered()) {
             if (entries.isEmpty()) {
                 LoreProcHandler.applyLoreProcChain(store, player, playerRef, null, null,
@@ -329,7 +327,8 @@ public final class LorePlayerStateEST extends EntityTickingSystem<EntityStore> {
                 if (distanceSquared(px, py, pz, npcPos) > PROXIMITY_RADIUS_SQ) {
                     continue;
                 }
-                Role role = npc.getRole();
+                NPCComponent npcComponent = chunk.getComponent(i, NPCComponent.getComponentType());
+                Role role = npcComponent == null ? null : npcComponent.getRole();
                 if (role == null) {
                     continue;
                 }

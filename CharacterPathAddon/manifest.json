@@ -1,0 +1,22 @@
+{
+  "Group": "irai.mod.reforge",
+  "Name": "Forgified",
+  "Version": "1.4.5-hotfix.3",
+  "Description": "Optional skill tree and character progression addon for Socket Reforge.",
+  "Authors": [
+    {
+      "Name": "iRaiden",
+      "Url": "https://github.com/Rizrokkz"
+    }
+  ],
+  "ServerVersion": ">=0.8.0 <1.0.0",
+  "Dependencies": {
+    "irai.mod.reforge:Socket Reforge": "*"
+  },
+  "OptionalDependencies": {},
+  "LoadBefore": {},
+  "DisabledByDefault": false,
+  "IncludesAssetPack": true,
+  "SubPlugins": [],
+  "Main": "irai.mod.reforge.addon.CharacterPathAddonPlugin"
+}

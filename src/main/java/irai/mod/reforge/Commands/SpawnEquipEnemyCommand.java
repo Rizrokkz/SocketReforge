@@ -31,6 +31,7 @@ import com.hypixel.hytale.server.npc.NPCPlugin;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
 
 import irai.mod.reforge.Interactions.ReforgeEquip;
+import irai.mod.reforge.Common.NpcCompat;
 import it.unimi.dsi.fastutil.Pair;
 
 /**
@@ -179,7 +180,7 @@ public class SpawnEquipEnemyCommand extends CommandBase {
                 continue;
             }
 
-            String dropListId = resolveDropListId(npc);
+            String dropListId = resolveDropListId(NpcCompat.get(store, pair.first()));
             boolean eligible = dropListId != null && !dropListId.isBlank() && isEquipmentDroplist(dropListId);
             ROLE_ELIGIBILITY_CACHE.put(roleName, eligible);
             if (eligible) {
@@ -196,7 +197,7 @@ public class SpawnEquipEnemyCommand extends CommandBase {
         return null;
     }
 
-    private static String resolveDropListId(NPCEntity npc) {
+    private static String resolveDropListId(com.hypixel.hytale.server.npc.components.NPCComponent npc) {
         if (npc == null || npc.getRole() == null) {
             return null;
         }

@@ -105,20 +105,7 @@ public class EssenceSocketBench extends SimpleInteraction {
         Player player = getPlayerFromContext(context);
         if (player == null) return;
 
-        if (EssenceBenchUI.isAvailable()) {
-            EssenceBenchUI.open(player);
-            return;
-        }
-
-        // For now, use the player's inventory since we can't easily access the bench container
-        // This interaction works with the held item and inventory essences
-        ItemStack heldItem = context.getHeldItem();
-        if (heldItem == null || heldItem.isEmpty()) {
-            player.getPlayerRef().sendMessage(Message.raw("Hold an equipment item to socket essences"));
-            return;
-        }
-
-        processEssenceSocket(player, heldItem, context);
+        EssenceBenchUI.open(player);
     }
 
     /**

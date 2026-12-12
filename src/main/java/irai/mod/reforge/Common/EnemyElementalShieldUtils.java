@@ -12,6 +12,7 @@ import com.hypixel.hytale.server.core.modules.entity.damage.Damage;
 import com.hypixel.hytale.server.core.meta.MetaKey;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 
 import irai.mod.reforge.Entity.Events.EquipmentRefineEST;
 import irai.mod.reforge.Interactions.ReforgeEquip;
@@ -63,7 +64,7 @@ public final class EnemyElementalShieldUtils {
         }
 
         ElementalAffinityUtils.ElementShieldProfile profile = ElementalAffinityUtils.elementShieldProfile(store, targetRef);
-        String key = key(targetRef, npc);
+        String key = key(targetRef, store.getComponent(targetRef, NPCComponent.getComponentType()));
         double maxShield = profile == null ? 0.0d : ElementalAffinityUtils.resolveShieldAmount(key, profile);
         if (maxShield <= 0.0d) {
             SHIELDS.remove(key);
@@ -161,11 +162,12 @@ public final class EnemyElementalShieldUtils {
         if (npc == null) {
             return 0.0d;
         }
-        double maxShield = ElementalAffinityUtils.resolveShieldAmount(key(targetRef, npc), profile);
+        String key = key(targetRef, store.getComponent(targetRef, NPCComponent.getComponentType()));
+        double maxShield = ElementalAffinityUtils.resolveShieldAmount(key, profile);
         if (maxShield <= 0.0d) {
             return 0.0d;
         }
-        ShieldState state = stateFor(key(targetRef, npc), maxShield);
+        ShieldState state = stateFor(key, maxShield);
         rechargeIfEligible(state, profile, System.currentTimeMillis());
         return state.current;
     }
@@ -179,7 +181,8 @@ public final class EnemyElementalShieldUtils {
         if (npc == null) {
             return 0.0d;
         }
-        double maxShield = ElementalAffinityUtils.resolveShieldAmount(key(targetRef, npc), profile);
+        String key = key(targetRef, store.getComponent(targetRef, NPCComponent.getComponentType()));
+        double maxShield = ElementalAffinityUtils.resolveShieldAmount(key, profile);
         if (maxShield <= 0.0d) {
             return 0.0d;
         }
@@ -319,7 +322,10 @@ public final class EnemyElementalShieldUtils {
         return value == null || !Double.isFinite(value) ? 0.0d : value;
     }
 
-    private static String key(Ref<EntityStore> targetRef, NPCEntity npc) {
+    private static String key(Ref<EntityStore> targetRef, NPCComponent npc) {
+        if (targetRef == null || npc == null) {
+            return String.valueOf(targetRef);
+        }
         String spawnInstant = "";
         try {
             spawnInstant = npc.getSpawnInstant() == null ? "" : npc.getSpawnInstant().toString();

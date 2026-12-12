@@ -61,7 +61,10 @@ public class HStats {
 
         logMetrics();
         addModToServer();
-        HytaleServer.SCHEDULED_EXECUTOR.scheduleAtFixedRate(this::logMetrics, 5, 5, TimeUnit.MINUTES);
+        HytaleServer server = HytaleServer.get();
+        if (server != null && server.getTaskScheduler() != null) {
+            server.getTaskScheduler().scheduleAtFixedRate(this::logMetrics, 5, 5, TimeUnit.MINUTES);
+        }
     }
 
     public HStats(String modUUID) {

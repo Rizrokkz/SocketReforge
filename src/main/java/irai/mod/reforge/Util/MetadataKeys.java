@@ -25,6 +25,7 @@ public final class MetadataKeys {
     public static final String SOCKET_MAX = "SocketReforge.Socket.Max";
     public static final String SOCKET_VALUES = "SocketReforge.Socket.Values";
     public static final String SOCKET_MUTATIONS = "SocketReforge.Socket.Mutations";
+    public static final String SOCKET_STATUS_MUTATIONS = "SocketReforge.Socket.StatusMutations";
     public static final String SOCKET_EFFECTS = "SocketReforge.Socket.Effects";
 
     // Essence system
@@ -46,6 +47,7 @@ public final class MetadataKeys {
     public static final String LORE_SOCKET_SPIRITS = "SocketReforge.Lore.Socket.Spirits";
     public static final String LORE_SOCKET_LEVELS = "SocketReforge.Lore.Socket.Levels";
     public static final String LORE_SOCKET_XP = "SocketReforge.Lore.Socket.XP";
+    public static final String LORE_SOCKET_XP_BONUS_REMAINDERS = "SocketReforge.Lore.Socket.XpBonusRemainders";
     public static final String LORE_SOCKET_COLORS = "SocketReforge.Lore.Socket.Colors";
     public static final String LORE_SOCKET_FEED_TIERS = "SocketReforge.Lore.Socket.FeedTiers";
     public static final String LORE_SOCKET_LOCKED = "SocketReforge.Lore.Socket.Locked";
@@ -53,6 +55,11 @@ public final class MetadataKeys {
     public static final String LORE_SOCKET_RUNES = "SocketReforge.Lore.Socket.Runes";
     public static final String LORE_SOCKET_RUNE_DAMAGE_FEEDS = "SocketReforge.Lore.Socket.RuneDamageFeeds";
     public static final String LORE_SOCKET_RUNE_MANA_FEEDS = "SocketReforge.Lore.Socket.RuneManaFeeds";
+    public static final String LORE_SOULSTONE_SPIRIT = "SocketReforge.Lore.Soulstone.Spirit";
+    public static final String LORE_MODIFIER_RUNESTONE_LEVEL = "SocketReforge.Lore.ModifierRunestone.Level";
+    public static final String LORE_MODIFIER_RUNESTONE_FEED_TIER = "SocketReforge.Lore.ModifierRunestone.FeedTier";
+    public static final String LORE_RUNESTONE_DAMAGE_FEEDS = "SocketReforge.Lore.Runestone.DamageFeeds";
+    public static final String LORE_RUNESTONE_MANA_FEEDS = "SocketReforge.Lore.Runestone.ManaFeeds";
 
     // Loot tracking
     public static final String LOOT_ROLLED = "SocketReforge.Loot.Rolled";
