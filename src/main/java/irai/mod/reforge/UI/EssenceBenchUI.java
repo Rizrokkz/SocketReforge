@@ -40,7 +40,6 @@ import irai.mod.reforge.Common.CorruptionUtils;
 import irai.mod.reforge.Config.SFXConfig;
 import irai.mod.reforge.Interactions.ReforgeEquip;
 import irai.mod.reforge.Common.CharacterPathAddonApi;
-import irai.mod.reforge.Progression.CharacterPathService;
 import irai.mod.reforge.Lore.LoreGemRegistry;
 import irai.mod.reforge.Lore.LoreSocketData;
 import irai.mod.reforge.Lore.LoreSocketManager;
@@ -1699,15 +1698,28 @@ public final class EssenceBenchUI {
 
     private static String selectedEquipmentClassText(Player player, Entry equipment) {
         if (ReforgeEquip.isWeapon(equipment.item)) {
-            CharacterPathService.WeaponClass weaponClass =
-                    CharacterPathService.weaponClassFor(equipment.itemId);
+            String weaponClass = weaponClassDisplayName(equipment.itemId);
             return weaponClass == null
                     ? LangLoader.getUITranslation(player, "ui.socket_bench.type_weapon")
-                    : weaponClass.displayName;
+                    : weaponClass;
         }
         return LangLoader.getUITranslation(player, "ui.socket_bench.type_armor")
                 + "  |  " + LangLoader.getUITranslation(player, "ui.essence_bench.metadata_inventory",
                         equipmentLocationLabel(player, equipment.kind), equipment.slot);
+    }
+
+    /** Keep the base bench independent from CharacterPathService, which is packaged in Forgified. */
+    private static String weaponClassDisplayName(String itemId) {
+        if (itemId == null) return null;
+        if (itemId.regionMatches(true, 0, "Weapon_Daggers_", 0, "Weapon_Daggers_".length())) return "Daggers";
+        if (itemId.regionMatches(true, 0, "Weapon_Sword_", 0, "Weapon_Sword_".length())) return "Swords";
+        if (itemId.regionMatches(true, 0, "Weapon_Axe_", 0, "Weapon_Axe_".length())) return "Axes";
+        if (itemId.regionMatches(true, 0, "Weapon_Mace_", 0, "Weapon_Mace_".length())) return "Maces";
+        if (itemId.regionMatches(true, 0, "Weapon_Spear_", 0, "Weapon_Spear_".length())) return "Spears";
+        if (itemId.regionMatches(true, 0, "Weapon_Shortbow_", 0, "Weapon_Shortbow_".length())) return "Shortbows";
+        if (itemId.regionMatches(true, 0, "Weapon_Crossbow_", 0, "Weapon_Crossbow_".length())) return "Crossbows";
+        if (itemId.regionMatches(true, 0, "Weapon_Staff_", 0, "Weapon_Staff_".length())) return "Staves";
+        return null;
     }
 
     private static String buildSelectedSocketDetails(Player player, Entry equipment, String slotKey) {

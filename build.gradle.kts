@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "irai.mod.reforge"
-version = "1.4.6"
+version = "1.4.6-hotfix.1"
 
 repositories {
     mavenCentral()

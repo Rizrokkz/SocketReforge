@@ -63,3 +63,6 @@ libs/HytaleServer.jar
 !/tools/skill_tree_editor.py
 !/tools/README_skill_tree_editor.md
 !/tools/Run_Skill_Tree_Editor.bat
+!/tools/ForgifiedSkillTreeEditor.spec
+!/tools/Build_Forgified_Editor.bat
+!/tools/requirements-editor-build.txt

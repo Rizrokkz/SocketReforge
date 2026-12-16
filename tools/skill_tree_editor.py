@@ -13,7 +13,9 @@ import base64
 import copy
 import json
 import math
+import os
 import re
+import sys
 import time
 import tkinter as tk
 import zipfile
@@ -22,9 +24,24 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 
-ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_TREE = ROOT / "server" / "Server" / "character_path" / "skill_tree_editor.json"
-CUSTOM_UI = ROOT / "src" / "main" / "resources" / "Common" / "UI" / "Custom"
+FROZEN = bool(getattr(sys, "frozen", False))
+if FROZEN:
+    ROOT = Path(getattr(sys, "_MEIPASS")) / "ForgifiedEditorData"
+    CUSTOM_UI = ROOT / "Common" / "UI" / "Custom"
+    _user_data = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    DEFAULT_TREE = _user_data / "ForgifiedSkillTreeEditor" / "skill_tree_editor.json"
+    _bundled_tree = ROOT / "skill_tree_editor.json"
+    if not DEFAULT_TREE.exists():
+        try:
+            DEFAULT_TREE.parent.mkdir(parents=True, exist_ok=True)
+            DEFAULT_TREE.write_bytes(_bundled_tree.read_bytes())
+        except OSError:
+            # Keep the editor usable if the profile folder is read-only; users can Save As.
+            DEFAULT_TREE = _bundled_tree
+else:
+    ROOT = Path(__file__).resolve().parents[1]
+    DEFAULT_TREE = ROOT / "server" / "Server" / "character_path" / "skill_tree_editor.json"
+    CUSTOM_UI = ROOT / "src" / "main" / "resources" / "Common" / "UI" / "Custom"
 PAGE_ASSETS = CUSTOM_UI / "Pages"
 
 NODE_TYPES = {

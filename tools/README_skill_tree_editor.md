@@ -15,6 +15,19 @@ python tools/skill_tree_editor.py
 
 On Windows, double-click `tools/Run_Skill_Tree_Editor.bat` for one-click launch.
 
+## Standalone Windows application
+
+To build a single-file executable, run `tools/Build_Forgified_Editor.bat`.
+The build computer needs Python 3 with Tkinter; the script installs PyInstaller
+if it is missing. The finished `tools/dist/ForgifiedSkillTreeEditor.exe` bundles
+Python, Tkinter, the editor artwork, and a starter tree, so players using the EXE
+do not need to install Python or Tkinter.
+
+On first launch, the EXE copies its starter tree to
+`%LOCALAPPDATA%/ForgifiedSkillTreeEditor/skill_tree_editor.json`. Use **Open**
+to edit another JSON file. To display game item icons, select the game's
+`Assets.zip` with **Load game icons**.
+
 Pass a different tree file as an argument to edit it instead:
 
 ```powershell
